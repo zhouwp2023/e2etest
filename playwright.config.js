@@ -8,7 +8,12 @@ export default defineConfig({
   fullyParallel: false,
   // One worker: every case performs its own login, so no state is shared (QR-4).
   workers: 1,
-  timeout: 30_000,
+  // Per-test budget covers browser/page/navigation startup too. A cold container
+  // (first launch after prepare-browser-deps) has been measured taking ~17s for the
+  // first page.goto(), which used to exhaust the 30s budget before a single assertion
+  // ran and reported a false "empty state missing". Real timeliness is still enforced
+  // by `expect.timeout` (5s, QR-2); this only prevents false reds on slow cold starts.
+  timeout: 60_000,
   expect: { timeout: 5_000 }, // QR-2: empty state must appear well within 5s
   reporter: [['list']],
   use: {
