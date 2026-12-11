@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>登录</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <main class="card">
+      <h1>登录</h1>
+      <form id="login-form" method="post" action="/api/auth/login" novalidate>
+        <label for="username">账号</label>
+        <input
+          id="username"
+          name="username"
+          type="text"
+          autocomplete="username"
+          data-testid="login-username"
+          required
+        />
+
+        <label for="password">密码</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          data-testid="login-password"
+          required
+        />
+
+        <button type="submit" data-testid="login-submit">登录</button>
+      </form>
+      <p class="error" data-testid="login-error" role="alert" hidden>账号或密码不正确</p>
+    </main>
+    <script>
+      (function () {
+        var form = document.getElementById('login-form');
+        var errorBox = document.querySelector('[data-testid="login-error"]');
+
+        function showError() {
+          errorBox.hidden = false;
+        }
+
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          errorBox.hidden = true;
+
+          var username = document.getElementById('username').value;
+          var password = document.getElementById('password').value;
+
+          fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ username: username, password: password }),
+          })
+            .then(function (response) {
+              if (!response.ok) {
+                showError();
+                return;
+              }
+              window.location.assign('/');
+            })
+            .catch(showError);
+        });
+      })();
+    </script>
+  </body>
+</html>

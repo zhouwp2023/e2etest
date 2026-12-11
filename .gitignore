@@ -1,0 +1,7 @@
+node_modules/
+.browser-deps/
+test-results/
+playwright-report/
+blob-report/
+*.log
+.DS_Store
