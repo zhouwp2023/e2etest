@@ -22,6 +22,10 @@ export default defineConfig({
     url: `${baseURL}/healthz`,
     reuseExistingServer: false,
     timeout: 30_000,
-    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' },
+    // Pin NODE_ENV so the suite result never depends on the ambient shell/CI value.
+    // `?simulate=error` (QR-1) is deliberately disabled when NODE_ENV=production, so
+    // inheriting `production` here would fail the QR-1 case with a misleading
+    // "error state is broken" message. See test-report.md finding T-1.
+    env: { ...process.env, NODE_ENV: 'test', PORT: String(PORT), HOST: '127.0.0.1' },
   },
 });
