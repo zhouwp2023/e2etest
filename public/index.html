@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>首页</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <!--
+      Server-rendered shell only.
+      This document intentionally contains NO empty-state and NO error-state node:
+      both are created by /assets/app.js after GET /api/items resolves. That keeps
+      QR-7 (no flash of protected content) and QR-1 (empty != error) structural.
+    -->
+    <main class="card" data-testid="home" data-state="loading">
+      <h1>我的数据</h1>
+      <p class="state loading" data-testid="loading-state">加载中…</p>
+      <ul class="data-list" data-testid="data-list"></ul>
+    </main>
+    <script src="/assets/app.js"></script>
+  </body>
+</html>

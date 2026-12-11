@@ -1,0 +1,19 @@
+{
+  "name": "e2e-empty-state",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal login -> empty state app (zero runtime dependencies) for E2E verification",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "playwright test",
+    "seed:user": "node scripts/hash-password.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}
