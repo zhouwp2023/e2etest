@@ -30,8 +30,10 @@ function createUnconfiguredAdapter() {
   const adapter = {
     source: 'real',
     configured: false,
+    mirrorDocs: false,
     capabilities: { move: null, moveTargets: null, spans: null, chunksUpdate: null, preview: null, reparse: null },
   };
+
   for (const method of ADAPTER_METHODS) {
     adapter[method] = async () => {
       throw new AppError('E_NOT_CONFIGURED', { detail: { method } });

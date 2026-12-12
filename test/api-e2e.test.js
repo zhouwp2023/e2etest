@@ -426,13 +426,15 @@ test('审计写失败时动作整体拒绝（无痕不动作）', async (t) => {
     return { staging: 'kb_demo1' };
   })();
 
+  // U-2 播种后 /api/documents 不再为 0：用「前后差值 0」表达同一意图（更严格）
+  const before = await s.api('GET', `/api/documents`, { actor: ADMIN });
   const form = fileForm({}, `无痕-${Date.now()}.txt`, '内容');
   const up = await s.api('POST', `/api/knowledge-bases/${staging}/documents/file`, { form, actor: OPERATOR });
   assert.strictEqual(up.status, 500);
   assert.strictEqual(up.error.code, 'E_AUDIT_UNAVAILABLE');
 
   const docs = await s.api('GET', `/api/documents`, { actor: ADMIN });
-  assert.strictEqual(docs.data.total, 0, '审计不可写时不得产生任何本地记录');
+  assert.strictEqual(docs.data.total, before.data.total, '审计不可写时不得产生任何新的本地记录');
 });
 
 test('AC-R16/R12/R13：URL 与 Markdown 上传、草稿提示、空内容 400', async (t) => {

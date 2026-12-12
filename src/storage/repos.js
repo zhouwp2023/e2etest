@@ -198,6 +198,14 @@ class DocumentsRepo {
     return this.items.filter((d) => d.kbId === kbId).length;
   }
 
+  async remove(id) {
+    const idx = this.items.findIndex((d) => d.id === id);
+    if (idx === -1) return false;
+    this.items.splice(idx, 1);
+    await this.store.writeJson('documents.json', this.items);
+    return true;
+  }
+
   awaitingByKb(kbId) {
     return this.items.filter((d) => d.kbId === kbId && d.state === 'awaiting_review').length;
   }

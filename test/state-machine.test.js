@@ -18,8 +18,8 @@ function ctxFor(event, to) {
     'analysis:fail→analyzing': {},
     'reanalyze→analyzing': {},
     'approve→approved': {},
-    'return→returned': {},
-    'reject→rejected': {},
+    'return→returned': { analysis: { status: 'partial', coverage: { ratio: 0.2 } } },
+    'reject→rejected': { analysis: { status: 'partial', coverage: { ratio: 0.2 } } },
     'resubmit→awaiting_review': { analysis: { coverage: { ratio: 0.9 } } },
     'ingest→ingesting': {},
     'poll→confirmed': { task: { status: 'completed' }, targetParsed: true },
@@ -30,8 +30,9 @@ function ctxFor(event, to) {
   return { ...map[key], limits: LIMITS };
 }
 
-test('迁移表共 22 条边，且每条边都能被 resolve() 命中（逐边验证）', () => {
-  assert.strictEqual(state.LEGAL_EDGES.length, 22, '合法迁移边数量必须为 22');
+test('迁移表共 24 条边，且每条边都能被 resolve() 命中（逐边验证）', () => {
+  // 22 → 24：B-1 新增 analyzing --return--> returned、analyzing --reject--> rejected（11 态不变）
+  assert.strictEqual(state.LEGAL_EDGES.length, 24, '合法迁移边数量必须为 24');
   for (const edge of state.LEGAL_EDGES) {
     const rule = state.resolve(edge.from, edge.event, ctxFor(edge.event, edge.to));
     assert.ok(rule, `${edge.from} --${edge.event}--> ${edge.to} 未被命中`);
@@ -134,3 +135,60 @@ test('状态中文标签完整（11 态）', () => {
     assert.ok(state.stateLabel(s) && state.stateLabel(s) !== '状态未知', `${s} 缺少中文标签`);
   }
 });
+
+// ---------------- 本轮回归（B-1 / M-1）----------------
+
+test('B-1：analyzing + 分析已产出时 reviewer 可退回/可拒绝，approve 仍禁用', () => {
+  const doc = {
+    state: 'analyzing',
+    remote: { parseStatus: 'completed' },
+    analysis: { status: 'partial', blockers: 0, blockerRules: [], coverage: { ratio: 0.2 } },
+  };
+
+  // 迁移出口：新增 2 条边，approve 仍无出口
+  const ret = state.resolve('analyzing', 'return', { doc, limits: LIMITS });
+  assert.ok(ret, 'analyzing + partial 应允许退回');
+  assert.strictEqual(ret.to, 'returned');
+  const rej = state.resolve('analyzing', 'reject', { doc, limits: LIMITS });
+  assert.ok(rej, 'analyzing + partial 应允许拒绝');
+  assert.strictEqual(rej.to, 'rejected');
+  assert.strictEqual(state.resolve('analyzing', 'approve', { doc, limits: LIMITS }), null, 'analyzing 不得直接 approve');
+
+  // 动作可用性：approve 禁用且原因码正确；return/reject 可用（R-01 第 5 条：含 refresh/reanalyze）
+  const actions = state.allowedActions(doc, { role: 'reviewer', limits: LIMITS });
+  const keys = actions.map((a) => a.action).sort();
+  assert.deepStrictEqual(keys, ['approve', 'reanalyze', 'refresh', 'reject', 'return']);
+  const approve = actions.find((a) => a.action === 'approve');
+  assert.strictEqual(approve.enabled, false);
+  assert.strictEqual(approve.reasonCode, 'E_COVERAGE_TOO_LOW');
+  assert.strictEqual(actions.find((a) => a.action === 'return').enabled, true);
+  assert.strictEqual(actions.find((a) => a.action === 'reject').enabled, true);
+
+  // 角色语义不变：operator 看不到 return/reject，但可见 refresh/reanalyze
+  const opActions = state.allowedActions(doc, { role: 'operator', limits: LIMITS }).map((a) => a.action).sort();
+  assert.deepStrictEqual(opActions, ['reanalyze', 'refresh']);
+});
+
+test('B-1：分析尚未产出时 analyzing 仍不接受人工结论（不得凭空结论）', () => {
+  const doc = { state: 'analyzing', remote: { parseStatus: 'completed' }, analysis: null };
+  assert.strictEqual(state.resolve('analyzing', 'return', { doc, limits: LIMITS }), null);
+  assert.strictEqual(state.resolve('analyzing', 'reject', { doc, limits: LIMITS }), null);
+  const actions = state.allowedActions(doc, { role: 'reviewer', limits: LIMITS }).map((a) => a.action);
+  assert.deepStrictEqual(actions, ['refresh', 'reanalyze']);
+});
+
+test('M-1：returned + operator 的 allowedActions 含 resubmit（UI 与服务端一致）', () => {
+  const doc = {
+    state: 'returned',
+    remote: { parseStatus: 'completed' },
+    analysis: { status: 'done', blockers: 0, blockerRules: [], coverage: { ratio: 1 } },
+  };
+  const actions = state.allowedActions(doc, { role: 'operator', limits: LIMITS });
+  const resubmit = actions.find((a) => a.action === 'resubmit');
+  assert.ok(resubmit, 'operator 应看到 resubmit');
+  assert.strictEqual(resubmit.enabled, true);
+  // 仍不出现审核结论动作（通过/退回/拒绝仅 reviewer/admin）
+  assert.deepStrictEqual(actions.map((a) => a.action).filter((a) => ['approve', 'return', 'reject'].includes(a)), []);
+  assert.ok(state.resolve('returned', 'resubmit', { doc, analysis: doc.analysis, limits: LIMITS }), 'resubmit 迁移应可解析');
+});
+

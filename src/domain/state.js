@@ -62,6 +62,9 @@ const TRANSITIONS = [
   { from: ['analyzing'], event: 'analysis:done', to: 'awaiting_review', when: (c) => coveragePercent(c) >= c.limits.approveCoverageMin },
   { from: ['analyzing'], event: 'analysis:fail', to: 'analyzing', when: () => true },
   { from: ['analyzing'], event: 'reanalyze', to: 'analyzing', when: () => true },
+  // B-1：分析已产出（partial/failed/done）即允许人工结论；approve 仍无出口（覆盖率守卫不动，D2）
+  { from: ['analyzing'], event: 'return', to: 'returned', when: (c) => analysisProduced(c) },
+  { from: ['analyzing'], event: 'reject', to: 'rejected', when: (c) => analysisProduced(c) },
 
   { from: ['awaiting_review'], event: 'reanalyze', to: 'analyzing', when: () => true },
   { from: ['awaiting_review'], event: 'approve', to: 'approved', when: () => true },
@@ -88,6 +91,12 @@ function coveragePercent(ctx) {
   const cov = (ctx.analysis && ctx.analysis.coverage) || (ctx.doc && ctx.doc.analysis && ctx.doc.analysis.coverage);
   if (!cov || !Number.isFinite(cov.ratio)) return 0;
   return Math.round(cov.ratio * 10000) / 100;
+}
+
+/** 分析是否已产出（partial / failed / done 均算「已产出」；null 表示还没跑过）。 */
+function analysisProduced(ctx) {
+  const analysis = (ctx && ctx.analysis) || (ctx && ctx.doc && ctx.doc.analysis);
+  return Boolean(analysis && analysis.status);
 }
 
 /** 解析一次迁移事件；不修改任何状态（纯函数）。 */
@@ -163,14 +172,16 @@ function allowedActions(doc, { role, limits, targetError } = {}) {
     if (roleOk(REVIEW_ROLES)) push('reanalyze', true);
   }
 
-  // 审核结论
-  if (state === 'awaiting_review') {
+  // 审核结论：待审核，或「分析中但分析已产出」（B-1：低覆盖率也必须能给出结论）
+  const reviewable = state === 'awaiting_review' || (state === 'analyzing' && analysisProduced({ doc }));
+  if (reviewable) {
     if (roleOk(REVIEW_ROLES)) {
       const blockers = (doc.analysis && doc.analysis.blockers) || 0;
       const rules = (doc.analysis && doc.analysis.blockerRules) || [];
       const parseOk = doc.remote && doc.remote.parseStatus === 'completed';
       const cov = coveragePercent({ doc, limits: ctxLimits });
-      let approveEnabled = true;
+      // analyzing 时 approve 永远禁用：低覆盖率不得通过（D2），也不得绕过 awaiting_review 的进入条件
+      let approveEnabled = state === 'awaiting_review';
       let reasonCode;
       let reason;
       if (!parseOk) {
@@ -181,6 +192,10 @@ function allowedActions(doc, { role, limits, targetError } = {}) {
         approveEnabled = false;
         reasonCode = 'E_BLOCKERS_PRESENT';
         reason = `存在 ${blockers} 个阻断项（${rules.join('、')}），服务端将拒绝通过`;
+      } else if (state === 'analyzing') {
+        approveEnabled = false;
+        reasonCode = 'E_COVERAGE_TOO_LOW';
+        reason = `分析覆盖率 ${cov}% 低于 ${ctxLimits.approveCoverageMin}%，只能退回、拒绝或重新分析`;
       } else if (cov < ctxLimits.approveCoverageMin) {
         approveEnabled = false;
         reasonCode = 'E_COVERAGE_TOO_LOW';
@@ -244,6 +259,7 @@ module.exports = {
   ACTION_LABELS,
   isActiveParse,
   isFailParse,
+  analysisProduced,
   resolve,
   canTransition,
   stateLabel,

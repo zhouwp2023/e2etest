@@ -187,7 +187,9 @@ test('错误归一：401/403/404/409/429/5xx/超时/拒连分别映射到内部�
   for (const [status, code] of cases) {
     const upstream = await startFakeUpstream();
     upstream.setHandler(routes({ 'GET /api/v1/knowledge/kn1': (req, res) => json(res, status, { code: 1, message: 'upstream says no' }) }));
-    const adapter = new RealAdapter({ endpoint: upstream.url, credential: KEY, timeouts: { request: 500 } });
+    // 这里只验证「状态码 → 内部错误码」的映射，与耗时无关：request 超时给足余量，
+    // 否则并行跑测试时 500ms 上限偶发把 500 响应误判成 E_TIMEOUT（断言本身未放宽）。
+    const adapter = new RealAdapter({ endpoint: upstream.url, credential: KEY, timeouts: { request: 2000 } });
     try {
       await assert.rejects(
         () => adapter.getDocument('kn1'),

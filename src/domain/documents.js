@@ -280,10 +280,39 @@ class DocumentService {
       chunkCount: doc.remote ? doc.remote.chunkCount : null,
       risk: doc.analysis ? doc.analysis.risk : null,
       coverage: doc.analysis ? doc.analysis.coverage : null,
+      analysisStatus: doc.analysis ? doc.analysis.status : null,
+      ingestStatus: doc.ingest ? doc.ingest.status : null,
+      stallState: doc.remote ? doc.remote.stallState : null,
+      frozen: Boolean(doc.remote && doc.remote.frozen),
+      // 列表轮询是否应继续推进该文档（与 refreshInflight 同源，避免前后端各写一套判定）
+      autoAdvance: this.autoAdvanceable(doc),
       updatedAt: doc.updatedAt,
       createdAt: doc.createdAt,
       source: this.adapter.source,
     };
+  }
+
+  /**
+   * 「还值得自动刷新」的判定（N-2 / R-04 #3：失败退避或停止，不制造请求风暴）。
+   * - `uploaded`：解析尚未开始 → 推进；
+   * - `parsing`：远端确实在动（未 frozen、不在排队）→ 推进；
+   * - `analyzing`：分析尚未产出 → 推进（产出后 partial/failed 重跑无收益，交给人工 reanalyze）；
+   * - `ingesting`：移动任务未终态 → 推进（终态但无法确认目标文档的情况交人工 refresh，不重复回放）。
+   */
+  autoAdvanceable(doc) {
+    if (!doc) return false;
+    if (doc.state === 'uploaded') return true;
+    if (doc.state === 'parsing') {
+      const remote = doc.remote || {};
+      if (remote.frozen) return false;
+      return !['stalled', 'queued'].includes(remote.stallState);
+    }
+    if (doc.state === 'analyzing') return !doc.analysis;
+    if (doc.state === 'ingesting') {
+      const status = doc.ingest && doc.ingest.status;
+      return status !== 'completed' && status !== 'failed';
+    }
+    return false;
   }
 
   derived(doc, limits) {
@@ -354,6 +383,7 @@ class DocumentService {
       reviewHistory: doc.reviewHistory || [],
       ingest: doc.ingest,
       allowedActions: actions,
+      autoAdvance: this.autoAdvanceable(doc),
       targetError,
       source: this.adapter.source,
       limits: {
@@ -445,7 +475,8 @@ class DocumentService {
       return this.view(doc.id, actor);
     }
 
-    if (doc.state === 'analyzing' && (!doc.analysis || doc.analysis.status !== 'done')) {
+    // partial 是「拉取上限决定的事实」，重跑必然得到同一结果（无收益），且会被列表轮询放大成分析/审计风暴
+    if (doc.state === 'analyzing' && (!doc.analysis || doc.analysis.status === 'failed')) {
       await this.docsRepo.save(doc);
       await this.runAnalysis(doc, actor, { throwOnError: false });
       return this.view(doc.id, actor);
@@ -649,7 +680,11 @@ class DocumentService {
     }
 
     if (decision === 'return' || decision === 'reject') {
-      const allowedStates = decision === 'reject' ? ['awaiting_review', 'returned'] : ['awaiting_review'];
+      // B-1（D-R1）：分析已产出时，analyzing 也允许人工结论；approve 仍由上面的覆盖率守卫拒绝
+      const analysisReady = doc.state === 'analyzing' && Boolean(doc.analysis && doc.analysis.status);
+      const allowedStates = (decision === 'reject' ? ['awaiting_review', 'returned'] : ['awaiting_review']).concat(
+        analysisReady ? ['analyzing'] : [],
+      );
       if (!allowedStates.includes(doc.state)) {
         stateMachine.rejectTransition(doc, decision, { role: actor.role, limits });
       }
@@ -713,6 +748,94 @@ class DocumentService {
         };
       },
     );
+  }
+
+  /**
+   * 批量刷新「在途」文档（M-2）：列表页轮询用，复用 refresh，不写第二套逻辑。
+   * 只挑「还值得自动推进」的文档（`autoAdvanceable`）——分析已产出、任务已终态、远端已冻结的
+   * 文档靠人工动作推进，否则轮询永不收敛（N-2）。
+   * 单条失败不抛出：一篇上游 404 不能让整个列表 500；失败明细单独返回，不计入 count（N-5）。
+   */
+  async refreshInflight({ kbId, actor, limit = 20 } = {}) {
+    const targets = this.docsRepo
+      .all()
+      .filter((d) => (!kbId || d.kbId === kbId) && this.autoAdvanceable(d))
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      .slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
+    const refreshed = [];
+    const failed = [];
+    for (const doc of targets) {
+      try {
+        await this.refresh(doc.id, actor);
+        refreshed.push(doc.id);
+      } catch (e) {
+        failed.push({ docId: doc.id, code: (e && e.code) || 'E_INTERNAL' });
+      }
+    }
+    return { refreshed, failed, count: refreshed.length };
+  }
+
+  /**
+   * U-2：把适配器声明的远端文档镜像成本地台账记录（幂等；不写审计、不做业务判定）。
+   * 只在适配器声明 `mirrorDocs` 时生效 —— 业务层不写 `if (mode === 'mock')`（INV-1）。
+   */
+  async syncMirrorDocs({ actor = { name: '系统', role: 'admin' }, prune = false } = {}) {
+    if (!this.adapter || !this.adapter.mirrorDocs) {
+      return { skipped: true, reason: 'adapter_not_mirroring', created: 0, removed: 0 };
+    }
+    const kbs = await this.adapter.listKbs();
+    let created = 0;
+    let removed = 0;
+    const seen = new Set();
+    for (const kb of kbs) {
+      const { items } = await this.adapter.listDocuments(kb.id, { pageSize: 200 });
+      for (const remote of items) {
+        seen.add(remote.id);
+        if (this.docsRepo.findByKnowledgeId(remote.id)) continue;
+        await this.docsRepo.save(this.mirroredDoc(kb.id, remote, actor));
+        created += 1;
+      }
+    }
+    if (prune && typeof this.docsRepo.remove === 'function') {
+      for (const doc of this.docsRepo.all()) {
+        if (doc.flags && doc.flags.mirrored && !seen.has(doc.knowledgeId)) {
+          await this.docsRepo.remove(doc.id);
+          removed += 1;
+        }
+      }
+    }
+    return { skipped: false, created, removed };
+  }
+
+  /** 镜像记录：只复制适配器已声明的事实，不推断审核结论、不伪造「待审核/已通过」。 */
+  mirroredDoc(kbId, remote, actor) {
+    const stateByParse = { completed: 'analyzing', failed: 'parse_failed', cancelled: 'parse_failed' };
+    return {
+      id: newDocId(),
+      kbId,
+      targetKbId: null,
+      knowledgeId: remote.id,
+      title: remote.title || '未命名',
+      sourceType: 'file',
+      sourceRef: {},
+      uploader: { name: (actor && actor.name) || '演示数据（内置）', role: (actor && actor.role) || 'operator' },
+      state: stateByParse[remote.parseStatus] || 'parsing',
+      createdAt: remote.createdAt || this.isoNow(),
+      updatedAt: this.isoNow(),
+      remote: this.snapshot(remote),
+      analysis: null,
+      review: null,
+      reviewHistory: [],
+      ingest: null,
+      flags: {
+        parseStartedAudited: false,
+        parseCompletedAudited: false,
+        parseFailedAudited: false,
+        resubmitPending: false,
+        mirrored: true,
+      },
+      schemaVersion: 1,
+    };
   }
 
   async retryParse(id, actor) {
@@ -819,6 +942,7 @@ class DocumentService {
           startedAt: this.isoNow(),
           completedAt: null,
           targetParsed: null,
+          targetKnowledgeId: task.targetKnowledgeId || null,
           message: '已提交移动任务',
         };
         doc.updatedAt = this.isoNow();
@@ -828,8 +952,31 @@ class DocumentService {
     );
   }
 
+  /**
+   * 目标库文档解析状态（D4：只有「同一篇文档」的证据才能确认已入库）。
+   * 绝不按标题/文件名猜：拿不到可归属的证据就诚实返回 parsed:null。
+   */
   async checkTargetParsed(doc) {
     const targetKbId = doc.ingest && doc.ingest.targetKbId;
+    const targetKnowledgeId = (doc.ingest && doc.ingest.targetKnowledgeId) || null;
+
+    // ① 有目标侧 id：只认它，且必须同时在目标库 + 解析完成
+    if (targetKbId && targetKnowledgeId) {
+      try {
+        const target = await this.adapter.getDocument(targetKnowledgeId);
+        if (target.kbId && target.kbId !== targetKbId) {
+          return { parsed: false, parseStatus: target.parseStatus, reason: 'not_in_target' };
+        }
+        return { parsed: target.parseStatus === 'completed', parseStatus: target.parseStatus, reason: null };
+      } catch (e) {
+        if (e.code === 'E_NOT_FOUND_404') return { parsed: null, parseStatus: null, reason: 'not_visible_in_target' };
+        return { parsed: null, parseStatus: null, reason: e.code || 'lookup_failed' };
+      }
+    }
+
+    // ② 源 id 仍可读（mock / reuse_vectors 未改 id 的场景）：沿用原有 kbId 校验
+    //    没有目标库 id 就无从判断「这份文档在目标库里」，不能把源文档当已入库（D4）
+    if (!targetKbId) return { parsed: null, parseStatus: null, reason: 'no_target_kb' };
     try {
       const remote = await this.adapter.getDocument(doc.knowledgeId);
       if (targetKbId && remote.kbId && remote.kbId !== targetKbId) {
@@ -837,16 +984,8 @@ class DocumentService {
       }
       return { parsed: remote.parseStatus === 'completed', parseStatus: remote.parseStatus, reason: null };
     } catch (e) {
-      if (e.code === 'E_NOT_FOUND_404' && targetKbId) {
-        try {
-          const { items } = await this.adapter.listDocuments(targetKbId, { keyword: doc.title, pageSize: 100 });
-          const hit = items.find((i) => i.title === doc.title || i.fileName === doc.title);
-          if (!hit) return { parsed: null, parseStatus: null, reason: 'not_visible_in_target' };
-          return { parsed: hit.parseStatus === 'completed', parseStatus: hit.parseStatus, reason: 'matched_by_keyword' };
-        } catch (inner) {
-          return { parsed: null, parseStatus: null, reason: inner.code || 'lookup_failed' };
-        }
-      }
+      // ③ 源已不可见且没有目标侧 id → 无法确认（不得按标题猜，K-2）
+      if (e.code === 'E_NOT_FOUND_404') return { parsed: null, parseStatus: null, reason: 'not_visible_in_target' };
       return { parsed: null, parseStatus: null, reason: e.code || 'lookup_failed' };
     }
   }
@@ -861,6 +1000,8 @@ class DocumentService {
     doc.ingest.total = task.total;
     doc.ingest.failed = task.failed;
     doc.ingest.error = task.error || null;
+    // 目标侧 id 可能晚于提交时才由上游给出：每次轮询都同步（只认显式 target_knowledge_id）
+    if (task.targetKnowledgeId) doc.ingest.targetKnowledgeId = task.targetKnowledgeId;
 
     if (task.status === 'failed') {
       doc.state = 'ingest_failed';
@@ -901,10 +1042,16 @@ class DocumentService {
         });
         return doc;
       }
+      // 只有「目标库内同一篇文档仍在解析」才可以对外说“已移入正式库”；其余情况（核对到的文档
+      // 不在目标库 / 根本取不到目标侧证据）不得宣称已移入，否则是误导性进度说明（N-1、R-02 #4）。
       doc.ingest.message =
-        res.parsed === false
-          ? '已移入正式库，目标库解析中（暂不计入已入库）'
-          : `移动任务已完成，但无法确认目标库文档解析状态（${res.reason || '未知'}），暂不计入已入库`;
+        res.reason === 'not_in_target'
+          ? '移动任务已完成，但核对到的文档不在目标库（可能仍在源库），暂不计入已入库。请到 WeKnora 确认移动结果后重新轮询。'
+          : res.parsed === false
+            ? '已移入正式库，目标库解析中（暂不计入已入库）'
+            : res.reason === 'not_visible_in_target'
+              ? '移动任务已完成，但目标库中找不到同一文档（源文档已不可见），暂不计入已入库。请到 WeKnora 确认后重新轮询。'
+              : `移动任务已完成，但无法确认目标库文档解析状态（${res.reason || '未知'}），暂不计入已入库`;
       doc.updatedAt = this.isoNow();
       await this.docsRepo.save(doc);
       return doc;

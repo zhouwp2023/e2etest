@@ -25,6 +25,7 @@
     uploadQueue: [],
     pollTimer: null,
     pollKey: null,
+    polling: false,
     modal: null,
     busy: false,
   };
@@ -59,6 +60,14 @@
     if (!Number.isFinite(ratio)) return '—';
     return `${Math.round(ratio * 10000) / 100}%`;
   }
+
+  /** 文案插值：{name} 占位替换（copy.js 是普通对象，保持零依赖） */
+  function fill(template, vars) {
+    return String(template || '').replace(/\{(\w+)\}/g, (all, key) =>
+      vars && vars[key] !== undefined && vars[key] !== null ? String(vars[key]) : all,
+    );
+  }
+
 
   const ICONS = {
     uploaded: ['i-clock', 'info'],
@@ -383,6 +392,11 @@
           ? `<div class="target-bar ok"><svg class="icon"><use href="#i-check"/></svg><span class="grow">入库目标：${esc(kb.productionKbName || kb.productionKbId)}</span></div>`
           : `<a class="target-bar" href="#/kb/${encodeURIComponent(kb.id)}?tab=settings"><svg class="icon"><use href="#i-alert"/></svg><span class="grow">未配置入库目标 → 无法入库</span><svg class="icon"><use href="#i-chevron"/></svg></a>`;
         const typeNote = kb.type !== 'document' ? `<span class="badge muted">本后台不支持该类型构建</span>` : '';
+        // U-2：远端与台账数量不一致时显式提示（真实模式常见），避免「卡片有、列表空」无人知晓
+        const ledgerNote =
+          kb.remoteDocumentCount != null && kb.remoteDocumentCount !== kb.documentCount
+            ? `<div class="cell-sub">远端 ${esc(kb.remoteDocumentCount)} 篇 · 台账 ${esc(kb.documentCount)} 篇（列表只显示台账内的文档）</div>`
+            : '';
         return `<article class="kb-card">
           <div class="card-head" style="margin:0">
             <h3 title="${esc(kb.name)}">${esc(kb.name)}</h3>
@@ -395,6 +409,7 @@
             <span>类型 ${esc(kb.type)}</span>
             <span>更新 ${esc(fmtTime(kb.updatedAt))}</span>
           </div>
+          ${ledgerNote}
           ${targetBar}
           <div class="foot">
             <span class="grow"></span>
@@ -522,6 +537,7 @@
       listErr = e;
     }
     const docs = docsRes.items || [];
+    S.docsList = docs;
     const quickFilters = [
       ['', '全部'],
       ['awaiting_review', '待审核'],
@@ -569,7 +585,7 @@
           <div class="cell-sub" style="margin-top:8px">共 ${esc(docsRes.total)} 条（显示前 ${esclen(docs)} 条）</div>`;
 
     return `${head}
-      <div class="filters">${quickFilters}</div>
+      <div class="filters">${quickFilters}<span class="grow"></span><button class="btn btn-secondary btn-sm" type="button" data-action="refresh-list">刷新状态</button></div>
       ${body}`;
   }
 
@@ -697,6 +713,8 @@
     qs.set('pageSize', '100');
     const res = await api(`/api/documents?${qs.toString()}`);
     const docs = res.items || [];
+    S.docsList = docs;
+
     const rows = docs
       .map(
         (d) => `<tr>
@@ -711,7 +729,7 @@
       .join('');
     return `
       <div class="page-head"><div><h1>文档</h1><p>全部本地台账中的文档（${esc(res.total)} 篇）。</p></div>
-        <div class="head-actions"><a class="btn btn-secondary" href="#/audit">查看审计</a></div></div>
+        <div class="head-actions"><button class="btn btn-secondary btn-sm" type="button" data-action="refresh-list">刷新状态</button><a class="btn btn-secondary" href="#/audit">查看审计</a></div></div>
       ${docs.length === 0
         ? `<div class="card">${emptyBlock('noDocAll', '', '#/kb')}</div>`
         : `<div class="table-wrap"><table><thead><tr><th>标题</th><th>阶段</th><th>准入</th><th>风险</th><th class="hide-md">更新</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`}`;
@@ -932,29 +950,48 @@
       </div>`;
   }
 
+  /** 审核页的阶段/原因文案：按 analysis.status 区分，低覆盖率时给可执行动作（R-07） */
+  function reviewHint(doc, canReview) {
+    const a = doc.analysis || null;
+    const cov = (a && a.coverage) || null;
+    const min = doc.limits ? doc.limits.approveCoverageMin : 50;
+    if (doc.state === 'parse_failed') return C.review.parseFailed;
+    if (a && a.status === 'failed') return fill(C.review.analysisFailed, { code: a.error || 'E_INTERNAL' });
+    if (a && a.status === 'partial' && cov) {
+      return fill(canReview ? C.review.coverageLow : C.review.reviewerOnly, {
+        fetched: cov.fetched,
+        total: cov.total,
+        pct: pct(cov.ratio),
+        min,
+      });
+    }
+    if (!a) return ['uploaded', 'parsing', 'analyzing'].includes(doc.state) ? C.review.analysisRunning : null;
+    return null;
+  }
+
   function reviewHtml(doc) {
     const actions = doc.allowedActions || [];
     const has = (k) => actions.some((a) => a.action === k);
     const approve = actions.find((a) => a.action === 'approve');
     const canReview = has('approve') || has('return') || has('reject') || has('resubmit');
+    const hint = reviewHint(doc, canReview);
     if (!canReview) {
       const stageHint =
-        doc.state === 'parse_failed'
-          ? '解析失败，暂不能进入审核；请先重新解析。'
-          : ['uploaded', 'parsing', 'analyzing'].includes(doc.state)
-            ? '解析与分析完成后进入审核。'
-            : doc.state === 'approved'
-              ? '已通过，等待 Admin 确认入库。'
-              : doc.state === 'confirmed'
-                ? '已入库，审核已完成。'
-                : doc.state === 'rejected'
-                  ? '已拒绝（终态）。'
-                  : '当前阶段无审核动作。';
-      const key = doc.state === 'approved' || doc.state === 'confirmed' || doc.state === 'rejected' ? 'reviewNotReady' : 'reviewNotReady';
-      return `<div class="card">${emptyBlock(key, '', `#/docs/${encodeURIComponent(doc.id)}?tab=overview`)}<div class="note neutral"><svg class="icon"><use href="#i-shield"/></svg><div>${esc(stageHint)}</div></div></div>`;
+        hint ||
+        (doc.state === 'approved'
+          ? '已通过，等待 Admin 确认入库。'
+          : doc.state === 'confirmed'
+            ? '已入库，审核已完成。'
+            : doc.state === 'rejected'
+              ? '已拒绝（终态）。'
+              : C.review.notReady);
+      return `<div class="card">${emptyBlock('reviewNotReady', '', `#/docs/${encodeURIComponent(doc.id)}?tab=overview`)}<div class="note neutral"><svg class="icon"><use href="#i-shield"/></svg><div>${esc(stageHint)}</div></div></div>`;
     }
     const a = doc.analysis || {};
-    return `<div class="grid cols-2">
+    const hintNote = hint
+      ? `<div class="note ${a.status === 'partial' || a.status === 'failed' ? 'warn' : 'neutral'}" style="margin-top:12px"><svg class="icon"><use href="#i-alert"/></svg><div>${esc(hint)}</div></div>`
+      : '';
+    return `${hintNote}<div class="grid cols-2">
       <div class="card">
         <div class="card-head"><h2>决策材料</h2></div>
         <div class="kv">
@@ -1050,14 +1087,16 @@
 
   const VIEWS = { connect: viewConnect, kbs: viewKbs, kb: viewKb, upload: viewUpload, docs: viewDocs, doc: viewDoc, audit: viewAudit };
 
-  async function render() {
+  async function render(opts) {
+    const options = opts || {};
     stopPolling();
     const route = parseHash();
     S.route = route;
     setActiveNav(route.name);
     document.getElementById('topbarTitle').textContent = titleOf(route);
     sidebar.classList.remove('open');
-    app.innerHTML = skeletonRows(6);
+    // 轮询重绘不走骨架屏：否则每 3 秒整页闪一次（N-2）
+    if (options.skeleton !== false) app.innerHTML = skeletonRows(6);
     try {
       const html = await VIEWS[route.name](route);
       app.innerHTML = html;
@@ -1100,9 +1139,42 @@
   }
 
   function maybePoll(route) {
+    // 列表页（库内/全局）：只对「还值得自动推进」的文档自动刷新（M-2）。
+    // 判定由服务端 `autoAdvance` 给出，前后端不各写一套：分析已产出的 analyzing、任务已终态的
+    // ingesting、远端已冻结/排队中的 parsing 都不再轮询，否则轮询永不收敛并放大审计（N-2）。
+    if (route.name === 'kb' || route.name === 'docs') {
+      const docs = S.docsList || [];
+      const inflight = docs.filter((d) => d.autoAdvance);
+      if (!inflight.length) return;
+      if (document.hidden) return;
+      const interval = inflight.some((d) => d.stalled) ? 10000 : 3000;
+      const kbId = route.name === 'kb' ? route.params.id : null;
+      S.pollKey = `${route.name}:${kbId || 'all'}`;
+      S.pollTimer = setInterval(async () => {
+        if (document.hidden) {
+          stopPolling();
+          return;
+        }
+        if (S.modal || S.busy || S.polling) return;
+        S.polling = true;
+        try {
+          await api('/api/documents/refresh', { method: 'POST', body: kbId ? { kbId } : {} });
+          await render({ skeleton: false });
+        } catch (e) {
+          stopPolling();
+          toast(e.message || '轮询失败，已暂停自动刷新', 'error');
+        } finally {
+          S.polling = false;
+        }
+      }, interval);
+      return;
+    }
+
     const doc = S.doc;
     if (route.name !== 'doc' || !doc) return;
     if (S.modal) return;
+    // 分析已产出（partial/failed）或移动任务已终态时，refresh 不会带来新进展，停止自动轮询
+    if (doc.autoAdvance === false) return;
     let interval = 0;
     if (doc.state === 'ingesting') interval = 2000;
     else if (['uploaded', 'parsing', 'analyzing'].includes(doc.state)) interval = doc.stalled ? 10000 : 3000;
@@ -1114,17 +1186,20 @@
         stopPolling();
         return;
       }
-      if (S.modal || S.busy) return;
+      if (S.modal || S.busy || S.polling) return;
+      S.polling = true;
       try {
         if (doc.state === 'ingesting') {
           await api(`/api/documents/${encodeURIComponent(doc.id)}/ingest`);
         } else {
           await api(`/api/documents/${encodeURIComponent(doc.id)}/refresh`, { method: 'POST' });
         }
-        await render();
+        await render({ skeleton: false });
       } catch (e) {
         stopPolling();
         toast(e.message || '轮询失败，已暂停自动刷新', 'error');
+      } finally {
+        S.polling = false;
       }
     }, interval);
   }
@@ -1378,6 +1453,18 @@
     const action = target.dataset.action;
     if (action === 'reload') {
       await render();
+      return;
+    }
+    if (action === 'refresh-list') {
+      try {
+        const kbId = S.route.name === 'kb' ? S.route.params.id : null;
+        const res = await api('/api/documents/refresh', { method: 'POST', body: kbId ? { kbId } : {} });
+        const failed = (res.failed || []).length;
+        toast(failed ? `已刷新 ${res.count} 篇，${failed} 篇刷新失败` : `已刷新 ${res.count} 篇在途文档`, failed ? 'error' : undefined);
+        await render();
+      } catch (e) {
+        toast(e.message || '刷新失败', 'error');
+      }
       return;
     }
     if (action === 'save-identity') {

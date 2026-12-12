@@ -59,6 +59,9 @@ class RealAdapter {
     };
     this.logger = logger;
     this.capabilities = { move: null, moveTargets: null, spans: null, chunksUpdate: null, preview: null, reparse: null };
+    // 真实模式下远端文档不自动导入本地台账（D1/D4：不得伪造入库范围）
+    this.mirrorDocs = false;
+
   }
 
   authHeaders() {
