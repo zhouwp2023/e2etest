@@ -1,0 +1,1006 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { AppError } = require('./errors');
+const { analyze } = require('./analysis');
+const stateMachine = require('./state');
+
+function newDocId() {
+  return `doc_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+/** 分块拉取（pageSize ≤ 100，最多 fetchCapChunks） */
+async function fetchChunks(adapter, knowledgeId, cap, scenario) {
+  const pageSize = 100;
+  const first = await adapter.listChunks(knowledgeId, { page: 1, pageSize, scenario });
+  const total = Number.isFinite(first.total) ? first.total : first.items.length;
+  const items = [...first.items];
+  let page = 1;
+  const limit = Math.max(0, Math.min(total, cap));
+  while (items.length < limit && page < 200) {
+    page += 1;
+    const next = await adapter.listChunks(knowledgeId, { page, pageSize, scenario });
+    if (!next.items.length) break;
+    items.push(...next.items);
+  }
+  return { chunks: items.slice(0, cap), total, fetched: Math.min(items.length, cap, total) };
+}
+
+class DocumentService {
+  constructor({ configRepo, docsRepo, analysisRepo, kbsRepo, kbService, adapter, audit, now }) {
+    this.configRepo = configRepo;
+    this.docsRepo = docsRepo;
+    this.analysisRepo = analysisRepo;
+    this.kbsRepo = kbsRepo;
+    this.kbService = kbService;
+    this.adapter = adapter;
+    this.audit = audit;
+    this.now = now || (() => new Date());
+  }
+
+  limits() {
+    return this.configRepo.get().limits;
+  }
+
+  isoNow() {
+    return this.now().toISOString();
+  }
+
+  getOrThrow(id) {
+    const doc = this.docsRepo.get(id);
+    if (!doc) {
+      throw new AppError('E_NOT_FOUND', {
+        message: '找不到该文档记录',
+        hint: '请返回文档列表刷新后重试',
+        detail: { id },
+      });
+    }
+    return doc;
+  }
+
+  snapshot(remote) {
+    return {
+      parseStatus: remote.parseStatus,
+      errorMessage: remote.errorMessage || null,
+      lastActivityAt: remote.lastActivityAt || null,
+      processedAt: remote.processedAt || null,
+      stallState: remote.stallState || null,
+      fileSize: remote.fileSize,
+      fileType: remote.fileType,
+      chunkCount: remote.chunkCount,
+    };
+  }
+
+  async createFromUpload({ kbId, sourceType, sourceRef, title, uploader, remote, targetKbId = null }) {
+    if (!remote || !remote.id) {
+      throw new AppError('E_CONTRACT_INVALID', {
+        message: 'WeKnora 未返回文档 ID，已拒绝创建本地记录',
+        detail: { sourceType },
+      });
+    }
+    const now = this.isoNow();
+    const doc = {
+      id: newDocId(),
+      kbId,
+      targetKbId,
+      knowledgeId: remote.id,
+      title: title || remote.title || '未命名',
+      sourceType,
+      sourceRef: sourceRef || {},
+      uploader: { name: uploader.name, role: uploader.role },
+      state: 'uploaded',
+      createdAt: now,
+      updatedAt: now,
+      remote: this.snapshot(remote),
+      analysis: null,
+      review: null,
+      reviewHistory: [],
+      ingest: null,
+      flags: {
+        parseStartedAudited: false,
+        parseCompletedAudited: false,
+        parseFailedAudited: false,
+        resubmitPending: false,
+      },
+      schemaVersion: 1,
+    };
+    await this.docsRepo.save(doc);
+    return doc;
+  }
+
+  // ---------- 上传 ----------
+
+  async uploadFile({ kbId, fileName, bytes, contentType, scenario }, actor) {
+    const kb = await this.kbService.get(kbId);
+    this.assertUploadable(kb);
+    const size = bytes ? bytes.length : 0;
+    if (size > this.limits().maxUploadBytes) {
+      throw new AppError('E_PAYLOAD_TOO_LARGE', {
+        message: `文件超过上限：${size} 字节 > ${this.limits().maxUploadBytes} 字节`,
+        hint: `请压缩到 ${Math.round(this.limits().maxUploadBytes / 1024 / 1024)} MB 以内，上限由配置 MAX_UPLOAD_BYTES 决定`,
+      });
+    }
+    return this.audit.withAction(
+      {
+        actor: actor.name,
+        role: actor.role,
+        action: 'upload.file',
+        targetType: 'document',
+        targetId: null,
+        note: fileName,
+        detail: { kbId, fileName, size, contentType: contentType || null },
+      },
+      async () => {
+        const remote = await this.adapter.uploadFile(kbId, { fileName, bytes, contentType, scenario });
+        const doc = await this.createFromUpload({
+          kbId,
+          sourceType: 'file',
+          sourceRef: { fileName, size, contentType: contentType || null },
+          title: remote.title || fileName,
+          uploader: actor,
+          remote,
+        });
+        const initial = await this.view(doc.id, actor);
+        await this.refresh(doc.id, actor).catch(() => null);
+        return { value: initial, targetId: doc.id, detail: { docId: doc.id, knowledgeId: remote.id } };
+      },
+    );
+  }
+
+  async importUrl({ kbId, url, title, scenario }, actor) {
+    const kb = await this.kbService.get(kbId);
+    this.assertUploadable(kb);
+    let parsed;
+    try {
+      parsed = new URL(String(url || ''));
+    } catch {
+      throw new AppError('E_VALIDATION', { message: 'URL 格式不合法', hint: '请填写以 http:// 或 https:// 开头的地址' });
+    }
+    if (!/^https?:$/.test(parsed.protocol)) {
+      throw new AppError('E_VALIDATION', { message: 'URL 必须是 http 或 https 地址' });
+    }
+    return this.audit.withAction(
+      {
+        actor: actor.name,
+        role: actor.role,
+        action: 'upload.url',
+        targetType: 'document',
+        targetId: null,
+        note: String(url),
+        detail: { kbId, url: String(url) },
+      },
+      async () => {
+        const remote = await this.adapter.importUrl(kbId, { url: String(url), title, scenario });
+        const doc = await this.createFromUpload({
+          kbId,
+          sourceType: 'url',
+          sourceRef: { url: String(url) },
+          title: title || remote.title || String(url),
+          uploader: actor,
+          remote,
+        });
+        const initial = await this.view(doc.id, actor);
+        await this.refresh(doc.id, actor).catch(() => null);
+        return { value: initial, targetId: doc.id, detail: { docId: doc.id, knowledgeId: remote.id } };
+      },
+    );
+  }
+
+  async createMarkdown({ kbId, title, content, status, scenario }, actor) {
+    const kb = await this.kbService.get(kbId);
+    this.assertUploadable(kb);
+    const body = String(content || '');
+    if (!body.trim()) throw new AppError('E_VALIDATION', { message: 'Markdown 内容不能为空', detail: { field: 'content' } });
+    if (body.length > 200000) {
+      throw new AppError('E_VALIDATION', { message: `Markdown 内容超长：${body.length} 字符 > 200000`, detail: { field: 'content' } });
+    }
+    const docStatus = status === 'draft' ? 'draft' : 'publish';
+    return this.audit.withAction(
+      {
+        actor: actor.name,
+        role: actor.role,
+        action: 'upload.markdown',
+        targetType: 'document',
+        targetId: null,
+        note: title || '手工 Markdown',
+        detail: { kbId, title: title || null, chars: body.length, status: docStatus },
+      },
+      async () => {
+        const remote = await this.adapter.createMarkdown(kbId, { title, content: body, status: docStatus, scenario });
+        const doc = await this.createFromUpload({
+          kbId,
+          sourceType: 'markdown',
+          sourceRef: { chars: body.length, status: docStatus },
+          title: title || remote.title || '手工 Markdown',
+          uploader: actor,
+          remote,
+        });
+        const initial = await this.view(doc.id, actor);
+        await this.refresh(doc.id, actor).catch(() => null);
+        return {
+          value: { ...initial, draftHint: docStatus === 'draft' ? '草稿不参与检索，需发布后才进入解析' : null },
+          targetId: doc.id,
+          detail: { docId: doc.id, knowledgeId: remote.id, status: docStatus },
+        };
+      },
+    );
+  }
+
+  assertUploadable(kb) {
+    if (kb.type !== 'document') {
+      throw new AppError('E_VALIDATION', {
+        message: `该知识库类型为 ${kb.type}，本后台不支持向其上传文档`,
+        hint: '请选择 type=document 的知识库',
+      });
+    }
+  }
+
+  // ---------- 查询 ----------
+
+  list({ kbId, state, parseStatus, sourceType, q, page = 1, pageSize = 20 } = {}) {
+    let items = this.docsRepo.all();
+    if (kbId) items = items.filter((d) => d.kbId === kbId);
+    if (state) items = items.filter((d) => d.state === state);
+    if (parseStatus) items = items.filter((d) => (d.remote && d.remote.parseStatus) === parseStatus);
+    if (sourceType) items = items.filter((d) => d.sourceType === sourceType);
+    if (q) {
+      const needle = String(q).toLowerCase();
+      items = items.filter((d) => String(d.title).toLowerCase().includes(needle));
+    }
+    items = [...items].sort((a, b) => {
+      const diff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      if (diff !== 0) return diff;
+      return String(b.id).localeCompare(String(a.id));
+    });
+    const total = items.length;
+    const size = Math.max(1, Math.min(200, Number(pageSize) || 20));
+    const current = Math.max(1, Number(page) || 1);
+    const slice = items.slice((current - 1) * size, current * size);
+    return { items: slice.map((d) => this.summarize(d)), total, page: current, pageSize: size };
+  }
+
+  summarize(doc) {
+    const limits = this.limits();
+    const derived = this.derived(doc, limits);
+    return {
+      id: doc.id,
+      title: doc.title,
+      kbId: doc.kbId,
+      knowledgeId: doc.knowledgeId,
+      sourceType: doc.sourceType,
+      uploader: doc.uploader,
+      state: doc.state,
+      stateLabel: stateMachine.stateLabel(doc.state),
+      parseStatus: doc.remote ? doc.remote.parseStatus : null,
+      parseStatusLabel: stateMachine.parseStatusLabel(doc.remote ? doc.remote.parseStatus : null),
+      errorMessage: doc.remote ? doc.remote.errorMessage : null,
+      stalled: derived.stalled,
+      backlog: derived.backlog,
+      stalledLabel: derived.stalledLabel,
+      chunkCount: doc.remote ? doc.remote.chunkCount : null,
+      risk: doc.analysis ? doc.analysis.risk : null,
+      coverage: doc.analysis ? doc.analysis.coverage : null,
+      updatedAt: doc.updatedAt,
+      createdAt: doc.createdAt,
+      source: this.adapter.source,
+    };
+  }
+
+  derived(doc, limits) {
+    const parseStatus = doc.remote ? doc.remote.parseStatus : null;
+    const active = stateMachine.ACTIVE_PARSE.includes(parseStatus);
+    const lastAt = doc.remote && doc.remote.lastActivityAt ? Date.parse(doc.remote.lastActivityAt) : NaN;
+    const stalledForMs = active && Number.isFinite(lastAt) ? Math.max(0, this.now().getTime() - lastAt) : null;
+    const stalled = stalledForMs !== null && stalledForMs > limits.stallAfterMs;
+    const backlog = Boolean(doc.remote && doc.remote.stallState === 'queued');
+    let stalledLabel = null;
+    if (stalled) stalledLabel = `疑似停滞 · 已静默 ${Math.floor(stalledForMs / 60000)} 分钟`;
+    else if (backlog) stalledLabel = '实例繁忙，仍在排队';
+    return { stalled, stalledForMs, backlog, stalledLabel };
+  }
+
+  async view(id, actor) {
+    const doc = this.getOrThrow(id);
+    const limits = this.limits();
+    const derived = this.derived(doc, limits);
+    let targetKbId = doc.targetKbId || null;
+    if (!targetKbId) {
+      targetKbId = await this.kbService.effectiveProductionKbId(doc.kbId).catch(() => null);
+    }
+    let targetError = null;
+    if (['approved', 'ingest_failed'].includes(doc.state)) {
+      const check = await this.kbService
+        .checkTarget({ sourceKbId: doc.kbId, targetKbId })
+        .catch((e) => ({ ok: false, reason: e.message }));
+      if (!check.ok) targetError = check.reason;
+    }
+    const actions = stateMachine.allowedActions(doc, { role: actor.role, limits, targetError });
+    return {
+      id: doc.id,
+      title: doc.title,
+      kbId: doc.kbId,
+      knowledgeId: doc.knowledgeId,
+      targetKbId,
+      sourceType: doc.sourceType,
+      sourceRef: doc.sourceRef,
+      uploader: doc.uploader,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+      parseStatus: doc.remote ? doc.remote.parseStatus : null,
+      parseStatusLabel: stateMachine.parseStatusLabel(doc.remote ? doc.remote.parseStatus : null),
+      errorMessage: doc.remote ? doc.remote.errorMessage : null,
+      stallState: doc.remote ? doc.remote.stallState : null,
+      stalled: derived.stalled,
+      stalledForMs: derived.stalledForMs,
+      stalledLabel: derived.stalledLabel,
+      backlog: derived.backlog,
+      state: doc.state,
+      stateLabel: stateMachine.stateLabel(doc.state),
+      chunkCount: doc.remote ? doc.remote.chunkCount : null,
+      analysis: doc.analysis
+        ? {
+            status: doc.analysis.status,
+            risk: doc.analysis.risk,
+            coverage: doc.analysis.coverage,
+            blockers: doc.analysis.blockers || 0,
+            blockerRules: doc.analysis.blockerRules || [],
+            warnings: doc.analysis.warnings || 0,
+            version: doc.analysis.version,
+            at: doc.analysis.at,
+            error: doc.analysis.error || null,
+          }
+        : null,
+      review: doc.review,
+      reviewHistory: doc.reviewHistory || [],
+      ingest: doc.ingest,
+      allowedActions: actions,
+      targetError,
+      source: this.adapter.source,
+      limits: {
+        fetchCapChunks: limits.fetchCapChunks,
+        riskCapCoverage: limits.riskCapCoverage,
+        approveCoverageMin: limits.approveCoverageMin,
+        stallAfterMs: limits.stallAfterMs,
+        maxUploadBytes: limits.maxUploadBytes,
+      },
+    };
+  }
+
+  // ---------- 刷新 / 分析 ----------
+
+  async refresh(id, actor, opts = {}) {
+    const doc = this.getOrThrow(id);
+    const remote = await this.adapter.getDocument(doc.knowledgeId);
+    if (!remote || !remote.id) {
+      throw new AppError('E_CONTRACT_INVALID', { message: 'WeKnora 未返回文档 ID', detail: { docId: doc.id } });
+    }
+    const prevStatus = doc.remote ? doc.remote.parseStatus : null;
+    const prevState = doc.state;
+    const at = this.isoNow();
+
+    if (prevStatus && prevStatus !== remote.parseStatus) {
+      await this.audit.record({
+        actor: actor.name,
+        role: actor.role,
+        action: 'state.reconcile',
+        targetType: 'document',
+        targetId: doc.id,
+        note: '以远端状态为准',
+        detail: { from: prevStatus, to: remote.parseStatus, localState: prevState },
+      });
+    }
+
+    doc.remote = this.snapshot(remote);
+    doc.updatedAt = at;
+
+    if (doc.state === 'uploaded' || doc.state === 'parsing') {
+      if (remote.parseStatus === 'completed') {
+        doc.state = 'analyzing';
+        if (!doc.flags.parseCompletedAudited) {
+          doc.flags.parseCompletedAudited = true;
+          await this.audit.record({
+            actor: actor.name,
+            role: actor.role,
+            action: 'parse.completed',
+            targetType: 'document',
+            targetId: doc.id,
+            detail: { chunkCount: remote.chunkCount },
+          });
+        }
+        await this.docsRepo.save(doc);
+        await this.runAnalysis(doc, actor, { throwOnError: false });
+        return this.view(doc.id, actor);
+      }
+      if (stateMachine.isFailParse(remote.parseStatus)) {
+        doc.state = 'parse_failed';
+        if (!doc.flags.parseFailedAudited) {
+          doc.flags.parseFailedAudited = true;
+          await this.audit.record({
+            actor: actor.name,
+            role: actor.role,
+            action: 'parse.failed',
+            targetType: 'document',
+            targetId: doc.id,
+            result: 'failed',
+            note: remote.parseStatus === 'cancelled' ? '远端已取消' : remote.errorMessage || '',
+            detail: { parseStatus: remote.parseStatus, errorMessage: remote.errorMessage },
+          });
+        }
+        await this.docsRepo.save(doc);
+        return this.view(doc.id, actor);
+      }
+      doc.state = 'parsing';
+      if (!doc.flags.parseStartedAudited) {
+        doc.flags.parseStartedAudited = true;
+        await this.audit.record({
+          actor: actor.name,
+          role: actor.role,
+          action: 'parse.started',
+          targetType: 'document',
+          targetId: doc.id,
+          detail: { parseStatus: remote.parseStatus },
+        });
+      }
+      await this.docsRepo.save(doc);
+      return this.view(doc.id, actor);
+    }
+
+    if (doc.state === 'analyzing' && (!doc.analysis || doc.analysis.status !== 'done')) {
+      await this.docsRepo.save(doc);
+      await this.runAnalysis(doc, actor, { throwOnError: false });
+      return this.view(doc.id, actor);
+    }
+
+    if (doc.state === 'ingesting') {
+      await this.docsRepo.save(doc);
+      await this.pollIngest(doc.id, actor);
+      return this.view(doc.id, actor);
+    }
+
+    await this.docsRepo.save(doc);
+    return this.view(doc.id, actor);
+  }
+
+  async runAnalysis(doc, actor, { throwOnError = false, scenario } = {}) {
+    const at = this.isoNow();
+    const limits = this.limits();
+    try {
+      const { chunks, total, fetched } = await fetchChunks(this.adapter, doc.knowledgeId, limits.fetchCapChunks, scenario);
+      const snap = analyze({
+        docId: doc.id,
+        knowledgeId: doc.knowledgeId,
+        remote: doc.remote,
+        chunks,
+        total,
+        fetched,
+        limits,
+        analyzedAt: at,
+      });
+      await this.analysisRepo.save(snap);
+      const pct = snap.coverage.ratio * 100;
+      const coverageOk = pct >= limits.approveCoverageMin;
+      doc.analysis = {
+        status: coverageOk ? 'done' : 'partial',
+        risk: snap.risk,
+        coverage: snap.coverage,
+        blockers: snap.blockers,
+        blockerRules: snap.blockerRules,
+        warnings: snap.warnings,
+        version: snap.analyzerVersion,
+        at,
+        error: null,
+      };
+      if (coverageOk) {
+        if (doc.state === 'analyzing') {
+          doc.state = 'awaiting_review';
+          await this.audit.record({
+            actor: actor.name,
+            role: actor.role,
+            action: 'analysis.done',
+            targetType: 'document',
+            targetId: doc.id,
+            detail: { risk: snap.risk, coverage: snap.coverage, analyzerVersion: snap.analyzerVersion },
+          });
+          if (doc.flags.resubmitPending) {
+            doc.flags.resubmitPending = false;
+            await this.audit.record({
+              actor: actor.name,
+              role: actor.role,
+              action: 'review.resubmit',
+              targetType: 'document',
+              targetId: doc.id,
+              note: '重新分析达标后自动重新提交审核',
+              detail: { from: 'returned', to: 'awaiting_review' },
+            });
+          }
+        }
+      } else {
+        await this.audit.record({
+          actor: actor.name,
+          role: actor.role,
+          action: 'analysis.failed',
+          targetType: 'document',
+          targetId: doc.id,
+          result: 'failed',
+          note: `覆盖率 ${Math.round(pct * 100) / 100}% 低于 ${limits.approveCoverageMin}%`,
+          detail: { reason: 'coverage_low', ratio: snap.coverage.ratio, approveCoverageMin: limits.approveCoverageMin },
+        });
+      }
+      doc.updatedAt = this.isoNow();
+      await this.docsRepo.save(doc);
+      return snap;
+    } catch (e) {
+      doc.analysis = {
+        status: 'failed',
+        risk: null,
+        coverage: { fetched: 0, total: 0, ratio: 0 },
+        blockers: 0,
+        blockerRules: [],
+        warnings: 0,
+        version: 'analyzer-v1',
+        at,
+        error: e.code || 'E_INTERNAL',
+      };
+      doc.updatedAt = this.isoNow();
+      await this.docsRepo.save(doc);
+      await this.audit.record({
+        actor: actor.name,
+        role: actor.role,
+        action: 'analysis.failed',
+        targetType: 'document',
+        targetId: doc.id,
+        result: 'failed',
+        detail: { code: e.code, message: e.message },
+      });
+      if (throwOnError) throw e;
+      return null;
+    }
+  }
+
+  async analyze(id, actor, options = {}) {
+    const doc = this.getOrThrow(id);
+    if (!['analyzing', 'awaiting_review', 'returned'].includes(doc.state)) {
+      stateMachine.rejectTransition(doc, 'reanalyze', { role: actor.role, limits: this.limits() });
+    }
+    if (doc.state === 'awaiting_review' && !stateMachine.REVIEW_ROLES.includes(actor.role)) {
+      throw new AppError('E_ROLE_FORBIDDEN', { detail: { action: 'reanalyze', required: 'reviewer|admin' } });
+    }
+    if (doc.remote && doc.remote.parseStatus !== 'completed') {
+      throw new AppError('E_PARSE_NOT_COMPLETED', { detail: { parseStatus: doc.remote.parseStatus } });
+    }
+    const fromReturned = doc.state === 'returned';
+    return this.audit.withAction(
+      {
+        actor: actor.name,
+        role: actor.role,
+        action: 'review.reanalyze',
+        targetType: 'document',
+        targetId: doc.id,
+        note: '重新拉取分块并分析',
+        detail: { from: doc.state },
+      },
+      async () => {
+        doc.state = 'analyzing';
+        if (fromReturned) doc.flags.resubmitPending = true;
+        doc.updatedAt = this.isoNow();
+        await this.docsRepo.save(doc);
+        const snap = await this.runAnalysis(doc, actor, { throwOnError: true, scenario: options.scenario });
+        return {
+          value: await this.view(doc.id, actor),
+          detail: { risk: snap.risk, coverage: snap.coverage },
+        };
+      },
+    );
+  }
+
+  // ---------- 审核 ----------
+
+  async review(id, { decision, note }, actor) {
+    const doc = this.getOrThrow(id);
+    const text = String(note || '').trim();
+    const limits = this.limits();
+    const percent = stateMachine.coveragePercent({ doc, limits });
+
+    if (!['approve', 'return', 'reject', 'resubmit'].includes(decision)) {
+      throw new AppError('E_VALIDATION', {
+        message: 'decision 必须是 approve / return / reject / resubmit',
+        detail: { decision },
+      });
+    }
+
+    if (decision === 'approve') {
+      // AC-R23：存在阻断项时优先报阻断项（比覆盖率更具体，便于审核人定位问题）
+      if (doc.analysis && doc.analysis.blockers > 0) {
+        throw new AppError('E_BLOCKERS_PRESENT', {
+          detail: { rules: doc.analysis.blockerRules, blockers: doc.analysis.blockers },
+        });
+      }
+      if (doc.state === 'analyzing' && doc.analysis && doc.analysis.status === 'partial' && percent < limits.approveCoverageMin) {
+        // SD-03：低覆盖率时按验收标准返回 422，而非 409
+        throw new AppError('E_COVERAGE_TOO_LOW', {
+          message: '分析覆盖率不足，不能通过',
+          detail: { ratio: doc.analysis.coverage.ratio, min: limits.approveCoverageMin, currentState: doc.state },
+        });
+      }
+      if (doc.state !== 'awaiting_review') {
+        stateMachine.rejectTransition(doc, 'approve', { role: actor.role, limits });
+      }
+      if (!doc.remote || doc.remote.parseStatus !== 'completed') {
+        throw new AppError('E_PARSE_NOT_COMPLETED', { detail: { parseStatus: doc.remote && doc.remote.parseStatus } });
+      }
+      if (percent < limits.approveCoverageMin) {
+        throw new AppError('E_COVERAGE_TOO_LOW', {
+          detail: { ratio: doc.analysis ? doc.analysis.coverage.ratio : 0, min: limits.approveCoverageMin },
+        });
+      }
+    }
+
+    if (decision === 'resubmit') {
+      if (doc.state !== 'returned') {
+        stateMachine.rejectTransition(doc, 'resubmit', { role: actor.role, limits });
+      }
+      const snap = doc.analysis;
+      if (!snap || !snap.coverage || percent < limits.approveCoverageMin) {
+        throw new AppError('E_COVERAGE_TOO_LOW', {
+          message: '尚无可用的分析结果或覆盖率不足，不能重新提交审核',
+          detail: { ratio: snap && snap.coverage ? snap.coverage.ratio : 0, min: limits.approveCoverageMin },
+        });
+      }
+    }
+
+    if (decision === 'return' || decision === 'reject') {
+      const allowedStates = decision === 'reject' ? ['awaiting_review', 'returned'] : ['awaiting_review'];
+      if (!allowedStates.includes(doc.state)) {
+        stateMachine.rejectTransition(doc, decision, { role: actor.role, limits });
+      }
+      if (text.length < 10) {
+        throw new AppError('E_NOTE_REQUIRED', {
+          message: decision === 'return' ? '退回必须填写不少于 10 字的说明' : '拒绝必须填写不少于 10 字的说明',
+          detail: { length: text.length, min: 10 },
+        });
+      }
+    }
+
+    const actionMap = {
+      approve: 'review.approve',
+      return: 'review.return',
+      reject: 'review.reject',
+      resubmit: 'review.resubmit',
+    };
+    const toMap = {
+      approve: 'approved',
+      return: 'returned',
+      reject: 'rejected',
+      resubmit: 'awaiting_review',
+    };
+    const selfReview = doc.uploader && doc.uploader.name === actor.name;
+
+    return this.audit.withAction(
+      {
+        actor: actor.name,
+        role: actor.role,
+        action: actionMap[decision],
+        targetType: 'document',
+        targetId: doc.id,
+        note: text,
+        detail: { from: doc.state, to: toMap[decision], selfReview, decision },
+      },
+      async () => {
+        // 结论历史：旧结论保留并标记被覆盖
+        if (doc.review) {
+          doc.reviewHistory = [
+            ...(doc.reviewHistory || []),
+            {
+              ...doc.review,
+              supersededAt: this.isoNow(),
+              supersededBy: decision,
+            },
+          ];
+        }
+        doc.review = {
+          conclusion: decision,
+          note: text,
+          at: this.isoNow(),
+          by: { name: actor.name, role: actor.role },
+          selfReview,
+        };
+        doc.state = toMap[decision];
+        doc.updatedAt = this.isoNow();
+        await this.docsRepo.save(doc);
+        return {
+          value: await this.view(doc.id, actor),
+          detail: { to: doc.state, selfReview },
+        };
+      },
+    );
+  }
+
+  async retryParse(id, actor) {
+    const doc = this.getOrThrow(id);
+    if (doc.state !== 'parse_failed') {
+      stateMachine.rejectTransition(doc, 'retry:parse', { role: actor.role, limits: this.limits() });
+    }
+    return this.audit.withAction(
+      {
+        actor: actor.name,
+        role: actor.role,
+        action: 'retry.parse',
+        targetType: 'document',
+        targetId: doc.id,
+        note: '重新提交解析',
+        detail: { knowledgeId: doc.knowledgeId, reviewInvalidated: Boolean(doc.review) },
+      },
+      async () => {
+        await this.adapter.reparse(doc.knowledgeId);
+        if (doc.review) {
+          doc.reviewHistory = [
+            ...(doc.reviewHistory || []),
+            { ...doc.review, supersededAt: this.isoNow(), supersededBy: 'reparse' },
+          ];
+          doc.review = null;
+        }
+        doc.state = 'parsing';
+        doc.analysis = null;
+        doc.flags = {
+          parseStartedAudited: false,
+          parseCompletedAudited: false,
+          parseFailedAudited: false,
+          resubmitPending: false,
+        };
+        doc.updatedAt = this.isoNow();
+        await this.docsRepo.save(doc);
+        return { value: await this.view(doc.id, actor), detail: { to: 'parsing' } };
+      },
+    );
+  }
+
+  // ---------- 入库 ----------
+
+  async submitIngest(id, actor, { scenario } = {}) {
+    const doc = this.getOrThrow(id);
+    if (doc.state === 'ingesting') {
+      throw new AppError('E_INVALID_TRANSITION', {
+        message: '该文档正在入库，请勿重复提交',
+        hint: '请等待当前任务结束',
+        detail: { currentState: 'ingesting', taskId: doc.ingest && doc.ingest.taskId },
+      });
+    }
+    if (!['approved', 'ingest_failed'].includes(doc.state)) {
+      stateMachine.rejectTransition(doc, 'ingest', { role: actor.role, limits: this.limits() });
+    }
+    if (actor.role !== 'admin') {
+      throw new AppError('E_ROLE_FORBIDDEN', { detail: { action: 'ingest', required: 'admin' } });
+    }
+    if (!doc.remote || doc.remote.parseStatus !== 'completed') {
+      throw new AppError('E_PARSE_NOT_COMPLETED', { detail: { parseStatus: doc.remote && doc.remote.parseStatus } });
+    }
+    const targetKbId = doc.targetKbId || (await this.kbService.effectiveProductionKbId(doc.kbId).catch(() => null));
+    const check = await this.kbService.checkTarget({ sourceKbId: doc.kbId, targetKbId });
+    if (!check.ok) {
+      throw new AppError('E_NO_INGEST_TARGET', {
+        message: `没有合法的入库目标库：${check.reason}`,
+        detail: { reason: check.reason, targetKbId: targetKbId || null },
+      });
+    }
+    const overlay = this.kbsRepo.get(doc.kbId) || {};
+    const mode = overlay.moveMode || 'reuse_vectors';
+    const fromFailed = doc.state === 'ingest_failed';
+
+    return this.audit.withAction(
+      {
+        actor: actor.name,
+        role: actor.role,
+        action: fromFailed ? 'retry.ingest' : 'ingest.submit',
+        targetType: 'document',
+        targetId: doc.id,
+        note: `移入正式库 ${targetKbId}（${mode}）`,
+        detail: { from: doc.state, targetKbId, mode, knowledgeId: doc.knowledgeId },
+      },
+      async () => {
+        const task = await this.adapter.moveDocuments({
+          sourceKbId: doc.kbId,
+          targetKbId,
+          knowledgeIds: [doc.knowledgeId],
+          mode,
+          scenario,
+        });
+        doc.state = 'ingesting';
+        doc.targetKbId = targetKbId;
+        doc.ingest = {
+          taskId: task.id,
+          targetKbId,
+          mode,
+          status: task.status,
+          progress: task.progress,
+          processed: task.processed,
+          total: task.total,
+          failed: task.failed,
+          error: null,
+          startedAt: this.isoNow(),
+          completedAt: null,
+          targetParsed: null,
+          message: '已提交移动任务',
+        };
+        doc.updatedAt = this.isoNow();
+        await this.docsRepo.save(doc);
+        return { value: await this.view(doc.id, actor), detail: { taskId: task.id, targetKbId } };
+      },
+    );
+  }
+
+  async checkTargetParsed(doc) {
+    const targetKbId = doc.ingest && doc.ingest.targetKbId;
+    try {
+      const remote = await this.adapter.getDocument(doc.knowledgeId);
+      if (targetKbId && remote.kbId && remote.kbId !== targetKbId) {
+        return { parsed: false, parseStatus: remote.parseStatus, reason: 'not_in_target' };
+      }
+      return { parsed: remote.parseStatus === 'completed', parseStatus: remote.parseStatus, reason: null };
+    } catch (e) {
+      if (e.code === 'E_NOT_FOUND_404' && targetKbId) {
+        try {
+          const { items } = await this.adapter.listDocuments(targetKbId, { keyword: doc.title, pageSize: 100 });
+          const hit = items.find((i) => i.title === doc.title || i.fileName === doc.title);
+          if (!hit) return { parsed: null, parseStatus: null, reason: 'not_visible_in_target' };
+          return { parsed: hit.parseStatus === 'completed', parseStatus: hit.parseStatus, reason: 'matched_by_keyword' };
+        } catch (inner) {
+          return { parsed: null, parseStatus: null, reason: inner.code || 'lookup_failed' };
+        }
+      }
+      return { parsed: null, parseStatus: null, reason: e.code || 'lookup_failed' };
+    }
+  }
+
+  async pollIngest(id, actor) {
+    const doc = this.getOrThrow(id);
+    if (doc.state !== 'ingesting' || !doc.ingest || !doc.ingest.taskId) return doc;
+    const task = await this.adapter.getMoveProgress(doc.ingest.taskId);
+    doc.ingest.status = task.status;
+    doc.ingest.progress = task.progress;
+    doc.ingest.processed = task.processed;
+    doc.ingest.total = task.total;
+    doc.ingest.failed = task.failed;
+    doc.ingest.error = task.error || null;
+
+    if (task.status === 'failed') {
+      doc.state = 'ingest_failed';
+      doc.ingest.message = `入库失败：${task.error || '未知原因'}`;
+      doc.updatedAt = this.isoNow();
+      await this.docsRepo.save(doc);
+      await this.audit.record({
+        actor: actor.name,
+        role: actor.role,
+        action: 'ingest.failed',
+        targetType: 'document',
+        targetId: doc.id,
+        result: 'failed',
+        note: task.error || '',
+        detail: { taskId: task.id, failed: task.failed, total: task.total },
+      });
+      return doc;
+    }
+
+    if (task.status === 'completed') {
+      const res = await this.checkTargetParsed(doc);
+      doc.ingest.targetParsed = res.parsed;
+      doc.ingest.targetParseStatus = res.parseStatus || null;
+      if (res.parsed === true) {
+        doc.state = 'confirmed';
+        doc.ingest.completedAt = this.isoNow();
+        doc.ingest.message = '已入库';
+        doc.updatedAt = this.isoNow();
+        await this.docsRepo.save(doc);
+        await this.audit.record({
+          actor: actor.name,
+          role: actor.role,
+          action: 'ingest.done',
+          targetType: 'document',
+          targetId: doc.id,
+          note: `已移入正式库 ${doc.ingest.targetKbId}`,
+          detail: { taskId: task.id, targetKbId: doc.ingest.targetKbId, targetParseStatus: res.parseStatus },
+        });
+        return doc;
+      }
+      doc.ingest.message =
+        res.parsed === false
+          ? '已移入正式库，目标库解析中（暂不计入已入库）'
+          : `移动任务已完成，但无法确认目标库文档解析状态（${res.reason || '未知'}），暂不计入已入库`;
+      doc.updatedAt = this.isoNow();
+      await this.docsRepo.save(doc);
+      return doc;
+    }
+
+    doc.updatedAt = this.isoNow();
+    await this.docsRepo.save(doc);
+    return doc;
+  }
+
+  async ingestView(id, actor) {
+    const doc = this.getOrThrow(id);
+    const task = doc.ingest
+      ? {
+          taskId: doc.ingest.taskId,
+          status: doc.ingest.status,
+          progress: doc.ingest.progress,
+          processed: doc.ingest.processed,
+          total: doc.ingest.total,
+          failed: doc.ingest.failed,
+          error: doc.ingest.error,
+        }
+      : null;
+    // 状态为 ingesting 时顺带推进一次（页面轮询即可推进，不依赖服务端定时器）
+    if (doc.state === 'ingesting') {
+      await this.pollIngest(id, actor);
+    }
+    const fresh = this.getOrThrow(id);
+    return {
+      state: fresh.state,
+      stateLabel: stateMachine.stateLabel(fresh.state),
+      taskId: fresh.ingest ? fresh.ingest.taskId : null,
+      status: fresh.ingest ? fresh.ingest.status : null,
+      progress: fresh.ingest ? fresh.ingest.progress : 0,
+      processed: fresh.ingest ? fresh.ingest.processed : 0,
+      total: fresh.ingest ? fresh.ingest.total : 0,
+      failed: fresh.ingest ? fresh.ingest.failed : 0,
+      error: fresh.ingest ? fresh.ingest.error : null,
+      targetKbId: fresh.ingest ? fresh.ingest.targetKbId : null,
+      targetParsed: fresh.ingest ? fresh.ingest.targetParsed : null,
+      targetParseStatus: fresh.ingest ? fresh.ingest.targetParseStatus || null : null,
+      confirmed: fresh.state === 'confirmed',
+      message: fresh.ingest ? fresh.ingest.message : null,
+      progressSnapshot: task,
+    };
+  }
+
+  async chunks(id, { page = 1, pageSize = 20, chunkType } = {}) {
+    const doc = this.getOrThrow(id);
+    const parseStatus = doc.remote ? doc.remote.parseStatus : null;
+    if (parseStatus !== 'completed') {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize,
+        notReady: true,
+        message:
+          parseStatus === 'failed'
+            ? '解析失败，暂无可查看的分块；请重新解析后查看'
+            : '解析完成后可查看分块',
+      };
+    }
+    const res = await this.adapter.listChunks(doc.knowledgeId, { page, pageSize: Math.min(pageSize, 100), chunkType });
+    return {
+      items: res.items.map((c) => ({
+        id: c.id,
+        index: c.index,
+        type: c.type,
+        length: c.length,
+        isEnabled: c.isEnabled,
+        indexStatus: c.indexStatus,
+        preview: c.content.slice(0, 200),
+        content: c.content,
+      })),
+      total: res.total,
+      page,
+      pageSize,
+      notReady: false,
+      empty: res.total === 0,
+      message: res.total === 0 ? '解析完成但没有任何分块（R1 阻断项），请重新解析或联系上传者' : null,
+    };
+  }
+
+  async analysisOf(id) {
+    const doc = this.getOrThrow(id);
+    const snap = this.analysisRepo.get(doc.knowledgeId);
+    if (!snap) {
+      throw new AppError('E_NOT_FOUND', {
+        message: '尚未生成初步分析',
+        hint: '请等待解析完成或点击“重新分析”',
+        detail: { docId: doc.id, analysisStatus: doc.analysis ? doc.analysis.status : null },
+      });
+    }
+    return snap;
+  }
+}
+
+module.exports = { DocumentService, fetchChunks };

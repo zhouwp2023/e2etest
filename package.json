@@ -1,0 +1,13 @@
+{
+  "name": "weknora-admin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WeKnora 知识库构建管理后台（MVP）：连接配置、知识库、上传、解析、分析、审核、确认入库、审计",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  }
+}
