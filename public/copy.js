@@ -54,6 +54,17 @@ window.COPY = {
 
   risk: { high: '高风险', medium: '中风险', low: '低风险' },
 
+  // 审核页文案（R-07/M-5）：插值用 {name} 占位，由 app.js 的 fill() 替换；集中维护，不散落硬编码
+  review: {
+    coverageLow: '已分析 {fetched} / {total} 块（{pct}），低于 {min}%：只能退回、拒绝或重新分析。',
+    analysisFailed: '分析失败（{code}）：可重新分析，或直接退回/拒绝。',
+    analysisRunning: '正在分析，稍后自动刷新。',
+    parseFailed: '解析失败，暂不能进入审核；请先重新解析。',
+    notStarted: '解析与分析完成后进入审核。',
+    reviewerOnly: '已分析 {fetched} / {total} 块（{pct}），低于 {min}%：等待审核人给出退回/拒绝结论；你仍可重新分析。',
+    notReady: '当前阶段无审核动作。',
+  },
+
   source: { file: '文件上传', url: 'URL 导入', markdown: '手工 Markdown' },
 
   empty: {

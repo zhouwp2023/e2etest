@@ -32,6 +32,9 @@
 }
 
 * { box-sizing: border-box; }
+/* U-1：任何 hidden 元素都不得参与布局。author 的 display 声明会压过 UA 的 [hidden]{display:none}，
+   因此这里显式兜底（保留 .modal-mask[hidden]，并保证打开态 .modal-mask{display:flex} 不受影响）。 */
+[hidden] { display: none !important; }
 html, body { max-width: 100%; overflow-x: hidden; }
 body {
   margin: 0;

@@ -103,6 +103,18 @@ async function createApp({ env = process.env } = {}) {
     audit,
   });
 
+  // U-2：适配器声明 mirrorDocs 时（默认 mock）把远端文档镜像成本地台账，保证卡片数与列表同源
+  async function mirrorRemoteDocs(options) {
+    try {
+      return await documents.syncMirrorDocs(options);
+    } catch (e) {
+      log({ level: 'warn', msg: '镜像远端文档失败（不影响启动）', reason: String((e && e.message) || e) });
+      return { skipped: true, reason: (e && e.code) || 'E_INTERNAL', created: 0, removed: 0 };
+    }
+  }
+
+  await mirrorRemoteDocs();
+
   async function rebuildAdapter() {
     const cfg = configRepo.get();
     if (runtime.adapter && typeof runtime.adapter.close === 'function') runtime.adapter.close();
@@ -125,6 +137,7 @@ async function createApp({ env = process.env } = {}) {
     documents.adapter = runtime.adapter;
     kbService.adapter = runtime.adapter;
     audit.source = runtime.adapter.source;
+    await mirrorRemoteDocs();
   }
 
   async function identify(req) {
@@ -493,6 +506,13 @@ async function createApp({ env = process.env } = {}) {
     ok(res, await documents.refresh(params.id, actor));
   });
 
+  // M-2：列表页轮询用（2 段路径，与 /api/documents/:id/refresh 的 3 段不冲突）
+  router.post('/api/documents/refresh', async (ctx) => {
+    const body = await readJsonBody(ctx.req).catch(() => ({}));
+    const refreshed = await documents.refreshInflight({ kbId: body.kbId || undefined, actor: ctx.actor });
+    ok(ctx.res, { refreshed, count: refreshed.length });
+  });
+
   router.get('/api/documents/:id/chunks', async ({ res, params, url }) => {
     ok(
       res,
@@ -514,8 +534,10 @@ async function createApp({ env = process.env } = {}) {
 
   router.post('/api/documents/:id/review', async (ctx) => {
     const { actor, req, res, params } = ctx;
-    await requireRole(actor, ['reviewer', 'admin'], 'review', params.id);
     const body = await readJsonBody(req);
+    // M-1（D-R2）：resubmit 的角色守卫在领域层（文档存在 + 状态 + 覆盖率），与迁移表一致；
+    // approve/return/reject 仍仅 reviewer/admin
+    if (body.decision !== 'resubmit') await requireRole(actor, ['reviewer', 'admin'], 'review', params.id);
     ok(res, await documents.review(params.id, { decision: body.decision, note: body.note }, actor));
   });
 
@@ -579,7 +601,9 @@ async function createApp({ env = process.env } = {}) {
     await requireRole(ctx.actor, ['admin'], 'mock.reset');
     if (runtime.adapter.source !== 'mock') throw new AppError('E_MOCK_ONLY');
     const result = await runtime.adapter.reset();
-    ok(ctx.res, result);
+    // 重置后重新播种本地台账（prune 只清理镜像来的、远端已不存在的记录）
+    const mirror = await mirrorRemoteDocs({ prune: true });
+    ok(ctx.res, { ...result, mirror });
   });
 
   // ---------------- 静态资源 ----------------

@@ -85,7 +85,9 @@ class KbService {
         description: kb.description,
         type: kb.type,
         embeddingModelId: kb.embeddingModelId,
-        documentCount: this.docsRepo.countByKb(kb.id) || kb.documentCount || 0,
+        // U-2：卡片计数只取本地台账，保证「卡片数 = 列表条数」；远端数量单独暴露便于排障
+        documentCount: this.docsRepo.countByKb(kb.id),
+        remoteDocumentCount: kb.documentCount === undefined ? null : kb.documentCount,
         awaitingReviewCount: this.docsRepo.awaitingByKb(kb.id),
         productionKbId,
         productionKbName: targetName,
