@@ -110,12 +110,10 @@ function normalizeMoveTask(raw = {}) {
     error: raw.error || null,
     createdAt: raw.created_at || null,
     updatedAt: raw.updated_at || null,
-    // 目标侧文档 id（B-2/D4）：上游给了就用它核对，拿不到就保持 null，绝不按标题兜底
-    targetKnowledgeId:
-      raw.target_knowledge_id ||
-      raw.targetKnowledgeId ||
-      (Array.isArray(raw.knowledge_ids) && raw.knowledge_ids.length ? raw.knowledge_ids[0] : null) ||
-      null,
+    // 目标侧文档 id（B-2/D4）：只认显式字段。
+    // 绝不把 `knowledge_ids` 当目标 id —— 那是「待移动的源 id」（src/adapters/real.js 的 move 请求体），
+    // 上游若在任务/进度响应里回显它，拿它去 getDocument 会把源文档当成目标文档核对（N-1）。
+    targetKnowledgeId: raw.target_knowledge_id || raw.targetKnowledgeId || null,
   };
 }
 

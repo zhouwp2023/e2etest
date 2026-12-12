@@ -18,14 +18,14 @@
 | 适配器 | `src/adapters/` | `real`（真实 HTTP）/ `mock`（可复现种子）/ 统一形状归一化 |
 | 存储 | `src/storage/` | 原子 JSON + append-only JSONL，`0600`/`0700` |
 | 前端 | `public/` | 原生 JS 单页（hash 路由），无构建步骤，中文界面 |
-| 测试 | `test/` | 6 个文件 58 个用例，`node --test`，真实 server 随机端口 + 假 HTTP 上游 |
+| 测试 | `test/` | 8 个文件 74 个用例，`node --test`，真实 server 随机端口 + 假 HTTP 上游 |
 | 文档 | `README.md`、`test-report.md` | 启动/配置/权限/接口/限制；测试命令与退出码 |
 
 启动与验证（真实执行，退出码见 `test-report.md`）：
 
 ```bash
 npm start   # http://127.0.0.1:3000   mock 模式
-npm test    # 58 passed / 0 failed, exit 0
+npm test    # 74 passed / 0 failed, exit 0
 ```
 
 ---
@@ -172,12 +172,12 @@ test/{config-store,state-machine,analysis,mock-adapter,real-adapter,api-e2e}.tes
 
 | 命令 | 退出码 | 结果 |
 | --- | --- | --- |
-| `npm test` | 0 | **72 通过 / 0 失败**（本轮实测 2396–2527 ms，5 次连续运行均全绿） |
+| `npm test` | 0 | **74 通过 / 0 失败**（本轮实测 2375–2487 ms；连续 10 次运行均全绿） |
 | `node --test test/api-e2e.test.js` | 0 | 9 通过 / 0 失败 |
 | `node --test test/real-adapter.test.js` | 0 | 9 通过 / 0 失败 |
 | `node --test test/mock-adapter.test.js` | 0 | 12 通过 / 0 失败 |
 | `node --test test/state-machine.test.js` | 0 | 12 通过 / 0 失败（原 9 + 本轮 3） |
-| `node --test test/regression.test.js` | 0 | 8 通过 / 0 失败（本轮新增：B-1/B-2/M-1/M-2/M-3/M-5/U-2） |
+| `node --test test/regression.test.js` | 0 | 10 通过 / 0 失败（本轮新增：B-1/B-2/M-1/M-2/M-3/M-5/U-2 + N-1/N-2） |
 | `node --test test/hidden-cascade.test.js` | 0 | 3 通过 / 0 失败（本轮新增：U-1 降级为 CSS 级联断言） |
 | `node --test test/analysis.test.js` | 0 | 11 通过 / 0 失败 |
 | `node --test test/config-store.test.js` | 0 | 8 通过 / 0 失败 |
@@ -201,29 +201,39 @@ E2E 是真实 server（随机端口）+ `fetch`，没有用假设结果代替；
 
 ## 7. 提交与交付状态
 
-- 本地提交：`9b47466 feat(admin): 实现 WeKnora 知识库构建管理后台 MVP`（分支 `feature/requirement-3-20261212-2142`），含 33 个文件、8965 行新增。
-- 提交内容仅含源码、测试、`README.md`、`test-report.md`、`package.json`、`.gitignore`；`.agentflow/`、`.data/`、`node_modules/` 均被忽略，未提交运行数据与凭据。
-- **推送未成功**：`git push -u origin feature/requirement-3-20261212-2142` 被远端拒绝 —— `remote: Permission to zhouwp2023/e2etest.git denied` / `HTTP 403`（当前环境无该仓库写权限凭据，`git ls-remote` 只读可用）。因此未创建 MR，以下 MR 描述可直接复用。本地提交可直接 `git push` 到有写权限的远端或在平台上重放。
+- 基线：`feature/weknora-mvp`（`dbe23bf`）；本轮工作分支：`feature/requirement-4-20261212-2306`（缺陷修复轮 5 个提交 + 测试验证轮的修复/报告提交）。
+- 提交内容仅含源码、测试、`scripts/`、`README.md`、`test-report.md`、`docs/technical/**`、`.gitignore`；`docs/product/**`、`docs/ux/**` 零改动；`.agentflow/`、`.data/`、`node_modules/` 均被忽略，未提交运行数据与凭据。
+- 推送状态：`origin/feature/requirement-4-20261212-2306` 与本分支一致（`git push --dry-run` 返回 `Everything up-to-date`）。
+- **MR 未由本环境创建**：`gh auth status` = `You are not logged into any GitHub hosts`（无 GitHub CLI 凭据），因此无法用 `gh pr create` 建单或核验既有 PR；只能保证分支已推送。以下 MR 描述可直接复用。
 
 ### MR 描述（可直接使用）
 
 ```
-标题：feat(admin): WeKnora 知识库构建管理后台 MVP
+标题：feat(admin): WeKnora 知识库构建管理后台 MVP + 缺陷修复轮（B-1/B-2/M-1~M-5/U-1/U-2）
 
 ## 做了什么
 - 服务端代理 WeKnora（real/mock 双适配器）：API Key 只留服务端，接口仅返回 ••••末4位
-- 11 态审核状态机（22 条边）+ 守卫驱动 allowedActions，非法流转 409
+- 11 态审核状态机（24 条边：原 22 条 + B-1 新增 `analyzing→returned`/`analyzing→rejected`）+ 守卫驱动 allowedActions，非法流转 409
 - 三种上传（文件/URL/手工 Markdown）、解析进度、分块预览、初步分析（R1/R6/R3/R5/R9/R10）
 - 审核通过/退回/拒绝/重新提交（退回需 ≥10 字说明），确认入库按“移动任务完成 ∧ 目标已解析”判定
 - append-only 审计（两阶段 intent/result，写审计失败则动作整体失败）
 - 零依赖前端单页（hash 路由、桌面向、≤767 卡片化、空/加载/错误/停滞态）
 - 真实适配器按 design.md §9 契约实现，缺端点返回 E_CAPABILITY_UNSUPPORTED，不伪造成功
 
+## 缺陷修复轮（本轮）
+- B-1：`analyzing` + 分析已产出时 reviewer/admin 可退回/拒绝，`approve` 仍 422
+- B-2：目标库同名不同 id 不再置 `confirmed`（`parsed:null` + 不写 `ingest.done`）
+- M-1：放开 operator 的 `resubmit`，审核结论动作仍 403
+- M-2：列表批量刷新端点 + 自动轮询（只推进还能自动前进的文档）
+- M-3：契约违例 502 `E_CONTRACT_INVALID`
+- M-4/M-5：交付文档与代码一致、低覆盖率文案可行动
+- U-1：`[hidden]{display:none!important}` 兜底；U-2：卡片计数 = 列表条数且种子可进入
+
 ## 测试结果（真实运行）
-- `npm test` → exit 0，58 passed / 0 failed / 0 skipped（2469 ms，Node v22.24.0）
-  - config-store 8 / state-machine 9 / analysis 11 / mock-adapter 12 / real-adapter 9（假上游契约）/ api-e2e 9（真实 server + fetch）
+- `npm test` → exit 0，74 passed / 0 failed / 0 skipped（Node v22.24.0）
+  - analysis 11 / state-machine 12 / mock-adapter 12 / real-adapter 9（假上游契约）/ api-e2e 9（真实 server + fetch）/ config-store 8 / regression 10（本轮缺陷回归）/ hidden-cascade 3（U-1 降级证据）
 - `npm start` → 正常监听；`/api/health`、`/`、`/api/knowledge-bases` 均 200
-- 未验证：真实 WeKnora 实例联调、平台级 API Key 权限、390px 浏览器人工验收、对比度/像素还原、性能与并发（详见 test-report.md §3）
+- 未验证：真实 WeKnora 实例联调、平台级 API Key 权限、浏览器级验收（本机无浏览器）、性能与并发（详见 test-report.md §3）
 
 ## 边界
 - 默认 mock（C-01）；三角色（C-02）；不实现豁免通过（C-05）/领取锁（C-06）/分块编辑与批量（C-07）/概览与导出（C-08）/上传对账（SD-08）

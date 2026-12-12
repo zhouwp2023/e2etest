@@ -280,10 +280,39 @@ class DocumentService {
       chunkCount: doc.remote ? doc.remote.chunkCount : null,
       risk: doc.analysis ? doc.analysis.risk : null,
       coverage: doc.analysis ? doc.analysis.coverage : null,
+      analysisStatus: doc.analysis ? doc.analysis.status : null,
+      ingestStatus: doc.ingest ? doc.ingest.status : null,
+      stallState: doc.remote ? doc.remote.stallState : null,
+      frozen: Boolean(doc.remote && doc.remote.frozen),
+      // 列表轮询是否应继续推进该文档（与 refreshInflight 同源，避免前后端各写一套判定）
+      autoAdvance: this.autoAdvanceable(doc),
       updatedAt: doc.updatedAt,
       createdAt: doc.createdAt,
       source: this.adapter.source,
     };
+  }
+
+  /**
+   * 「还值得自动刷新」的判定（N-2 / R-04 #3：失败退避或停止，不制造请求风暴）。
+   * - `uploaded`：解析尚未开始 → 推进；
+   * - `parsing`：远端确实在动（未 frozen、不在排队）→ 推进；
+   * - `analyzing`：分析尚未产出 → 推进（产出后 partial/failed 重跑无收益，交给人工 reanalyze）；
+   * - `ingesting`：移动任务未终态 → 推进（终态但无法确认目标文档的情况交人工 refresh，不重复回放）。
+   */
+  autoAdvanceable(doc) {
+    if (!doc) return false;
+    if (doc.state === 'uploaded') return true;
+    if (doc.state === 'parsing') {
+      const remote = doc.remote || {};
+      if (remote.frozen) return false;
+      return !['stalled', 'queued'].includes(remote.stallState);
+    }
+    if (doc.state === 'analyzing') return !doc.analysis;
+    if (doc.state === 'ingesting') {
+      const status = doc.ingest && doc.ingest.status;
+      return status !== 'completed' && status !== 'failed';
+    }
+    return false;
   }
 
   derived(doc, limits) {
@@ -354,6 +383,7 @@ class DocumentService {
       reviewHistory: doc.reviewHistory || [],
       ingest: doc.ingest,
       allowedActions: actions,
+      autoAdvance: this.autoAdvanceable(doc),
       targetError,
       source: this.adapter.source,
       limits: {
@@ -722,25 +752,27 @@ class DocumentService {
 
   /**
    * 批量刷新「在途」文档（M-2）：列表页轮询用，复用 refresh，不写第二套逻辑。
-   * 单条失败不抛出：一篇上游 404 不能让整个列表 500；失败明细以 `docId:CODE` 形式返回。
+   * 只挑「还值得自动推进」的文档（`autoAdvanceable`）——分析已产出、任务已终态、远端已冻结的
+   * 文档靠人工动作推进，否则轮询永不收敛（N-2）。
+   * 单条失败不抛出：一篇上游 404 不能让整个列表 500；失败明细单独返回，不计入 count（N-5）。
    */
   async refreshInflight({ kbId, actor, limit = 20 } = {}) {
-    const inflight = ['uploaded', 'parsing', 'analyzing', 'ingesting'];
     const targets = this.docsRepo
       .all()
-      .filter((d) => (!kbId || d.kbId === kbId) && inflight.includes(d.state))
+      .filter((d) => (!kbId || d.kbId === kbId) && this.autoAdvanceable(d))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
       .slice(0, Math.max(1, Math.min(50, Number(limit) || 20)));
     const refreshed = [];
+    const failed = [];
     for (const doc of targets) {
       try {
         await this.refresh(doc.id, actor);
         refreshed.push(doc.id);
       } catch (e) {
-        refreshed.push(`${doc.id}:${(e && e.code) || 'E_INTERNAL'}`);
+        failed.push({ docId: doc.id, code: (e && e.code) || 'E_INTERNAL' });
       }
     }
-    return refreshed;
+    return { refreshed, failed, count: refreshed.length };
   }
 
   /**
@@ -943,6 +975,8 @@ class DocumentService {
     }
 
     // ② 源 id 仍可读（mock / reuse_vectors 未改 id 的场景）：沿用原有 kbId 校验
+    //    没有目标库 id 就无从判断「这份文档在目标库里」，不能把源文档当已入库（D4）
+    if (!targetKbId) return { parsed: null, parseStatus: null, reason: 'no_target_kb' };
     try {
       const remote = await this.adapter.getDocument(doc.knowledgeId);
       if (targetKbId && remote.kbId && remote.kbId !== targetKbId) {
@@ -966,6 +1000,8 @@ class DocumentService {
     doc.ingest.total = task.total;
     doc.ingest.failed = task.failed;
     doc.ingest.error = task.error || null;
+    // 目标侧 id 可能晚于提交时才由上游给出：每次轮询都同步（只认显式 target_knowledge_id）
+    if (task.targetKnowledgeId) doc.ingest.targetKnowledgeId = task.targetKnowledgeId;
 
     if (task.status === 'failed') {
       doc.state = 'ingest_failed';
@@ -1006,12 +1042,16 @@ class DocumentService {
         });
         return doc;
       }
+      // 只有「目标库内同一篇文档仍在解析」才可以对外说“已移入正式库”；其余情况（核对到的文档
+      // 不在目标库 / 根本取不到目标侧证据）不得宣称已移入，否则是误导性进度说明（N-1、R-02 #4）。
       doc.ingest.message =
-        res.parsed === false
-          ? '已移入正式库，目标库解析中（暂不计入已入库）'
-          : res.reason === 'not_visible_in_target'
-            ? '移动任务已完成，但目标库中找不到同一文档（源文档已不可见），暂不计入已入库。请到 WeKnora 确认后重新轮询。'
-            : `移动任务已完成，但无法确认目标库文档解析状态（${res.reason || '未知'}），暂不计入已入库`;
+        res.reason === 'not_in_target'
+          ? '移动任务已完成，但核对到的文档不在目标库（可能仍在源库），暂不计入已入库。请到 WeKnora 确认移动结果后重新轮询。'
+          : res.parsed === false
+            ? '已移入正式库，目标库解析中（暂不计入已入库）'
+            : res.reason === 'not_visible_in_target'
+              ? '移动任务已完成，但目标库中找不到同一文档（源文档已不可见），暂不计入已入库。请到 WeKnora 确认后重新轮询。'
+              : `移动任务已完成，但无法确认目标库文档解析状态（${res.reason || '未知'}），暂不计入已入库`;
       doc.updatedAt = this.isoNow();
       await this.docsRepo.save(doc);
       return doc;

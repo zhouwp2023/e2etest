@@ -25,6 +25,7 @@
     uploadQueue: [],
     pollTimer: null,
     pollKey: null,
+    polling: false,
     modal: null,
     busy: false,
   };
@@ -1086,14 +1087,16 @@
 
   const VIEWS = { connect: viewConnect, kbs: viewKbs, kb: viewKb, upload: viewUpload, docs: viewDocs, doc: viewDoc, audit: viewAudit };
 
-  async function render() {
+  async function render(opts) {
+    const options = opts || {};
     stopPolling();
     const route = parseHash();
     S.route = route;
     setActiveNav(route.name);
     document.getElementById('topbarTitle').textContent = titleOf(route);
     sidebar.classList.remove('open');
-    app.innerHTML = skeletonRows(6);
+    // 轮询重绘不走骨架屏：否则每 3 秒整页闪一次（N-2）
+    if (options.skeleton !== false) app.innerHTML = skeletonRows(6);
     try {
       const html = await VIEWS[route.name](route);
       app.innerHTML = html;
@@ -1136,10 +1139,12 @@
   }
 
   function maybePoll(route) {
-    // 列表页（库内/全局）：存在「在途」文档时自动推进远端状态，无需用户手点刷新（M-2）
+    // 列表页（库内/全局）：只对「还值得自动推进」的文档自动刷新（M-2）。
+    // 判定由服务端 `autoAdvance` 给出，前后端不各写一套：分析已产出的 analyzing、任务已终态的
+    // ingesting、远端已冻结/排队中的 parsing 都不再轮询，否则轮询永不收敛并放大审计（N-2）。
     if (route.name === 'kb' || route.name === 'docs') {
       const docs = S.docsList || [];
-      const inflight = docs.filter((d) => ['uploaded', 'parsing', 'analyzing', 'ingesting'].includes(d.state));
+      const inflight = docs.filter((d) => d.autoAdvance);
       if (!inflight.length) return;
       if (document.hidden) return;
       const interval = inflight.some((d) => d.stalled) ? 10000 : 3000;
@@ -1150,13 +1155,16 @@
           stopPolling();
           return;
         }
-        if (S.modal || S.busy) return;
+        if (S.modal || S.busy || S.polling) return;
+        S.polling = true;
         try {
           await api('/api/documents/refresh', { method: 'POST', body: kbId ? { kbId } : {} });
-          await render();
+          await render({ skeleton: false });
         } catch (e) {
           stopPolling();
           toast(e.message || '轮询失败，已暂停自动刷新', 'error');
+        } finally {
+          S.polling = false;
         }
       }, interval);
       return;
@@ -1165,6 +1173,8 @@
     const doc = S.doc;
     if (route.name !== 'doc' || !doc) return;
     if (S.modal) return;
+    // 分析已产出（partial/failed）或移动任务已终态时，refresh 不会带来新进展，停止自动轮询
+    if (doc.autoAdvance === false) return;
     let interval = 0;
     if (doc.state === 'ingesting') interval = 2000;
     else if (['uploaded', 'parsing', 'analyzing'].includes(doc.state)) interval = doc.stalled ? 10000 : 3000;
@@ -1176,17 +1186,20 @@
         stopPolling();
         return;
       }
-      if (S.modal || S.busy) return;
+      if (S.modal || S.busy || S.polling) return;
+      S.polling = true;
       try {
         if (doc.state === 'ingesting') {
           await api(`/api/documents/${encodeURIComponent(doc.id)}/ingest`);
         } else {
           await api(`/api/documents/${encodeURIComponent(doc.id)}/refresh`, { method: 'POST' });
         }
-        await render();
+        await render({ skeleton: false });
       } catch (e) {
         stopPolling();
         toast(e.message || '轮询失败，已暂停自动刷新', 'error');
+      } finally {
+        S.polling = false;
       }
     }, interval);
   }
@@ -1446,7 +1459,8 @@
       try {
         const kbId = S.route.name === 'kb' ? S.route.params.id : null;
         const res = await api('/api/documents/refresh', { method: 'POST', body: kbId ? { kbId } : {} });
-        toast(`已刷新 ${res.count} 篇在途文档`);
+        const failed = (res.failed || []).length;
+        toast(failed ? `已刷新 ${res.count} 篇，${failed} 篇刷新失败` : `已刷新 ${res.count} 篇在途文档`, failed ? 'error' : undefined);
         await render();
       } catch (e) {
         toast(e.message || '刷新失败', 'error');

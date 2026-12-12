@@ -12,7 +12,7 @@
 ```bash
 node --version    # 需要 >= 20（本项目在 v22.24.0 上验证）
 npm start         # 默认 http://127.0.0.1:3000，mock 模式
-npm test          # 58 个自动化测试（node:test，无外部依赖）
+npm test          # 74 个自动化测试（node:test，无外部依赖）
 ```
 
 启动后打开 <http://127.0.0.1:3000>：
@@ -132,7 +132,7 @@ API Key 需要具备以下能力（缺任意一项时，页面会明确提示“
 npm test
 ```
 
-覆盖 8 个文件、72 个用例（`npm test` 实测 72 passed / 0 failed）：
+覆盖 8 个文件、74 个用例（`npm test` 实测 74 passed / 0 failed）：
 
 - `test/config-store.test.js`：原子写与文件权限、串行写队列、JSONL 追加、掩码视图、环境变量优先级、数据目录隔离、地址归一化、schema 版本
 - `test/state-machine.test.js`：11 状态 / 24 条合法边逐条驱动、非法流转、覆盖率守卫、`allowedActions` 分支（含 `analyzing + partial` 可退回/可拒绝、`returned + operator` 含 `resubmit`）

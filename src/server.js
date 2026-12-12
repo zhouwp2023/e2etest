@@ -509,8 +509,8 @@ async function createApp({ env = process.env } = {}) {
   // M-2：列表页轮询用（2 段路径，与 /api/documents/:id/refresh 的 3 段不冲突）
   router.post('/api/documents/refresh', async (ctx) => {
     const body = await readJsonBody(ctx.req).catch(() => ({}));
-    const refreshed = await documents.refreshInflight({ kbId: body.kbId || undefined, actor: ctx.actor });
-    ok(ctx.res, { refreshed, count: refreshed.length });
+    // { refreshed:[docId], failed:[{docId,code}], count } —— count 只数成功项（N-5）
+    ok(ctx.res, await documents.refreshInflight({ kbId: body.kbId || undefined, actor: ctx.actor }));
   });
 
   router.get('/api/documents/:id/chunks', async ({ res, params, url }) => {

@@ -979,7 +979,7 @@ async function withAudit({action, target, note, detail, actor}, fn) {
 | 文件 | 覆盖 | 关键断言 |
 | --- | --- | --- |
 | `config-store.test.js` | 原子写、`0600`、掩码、env 覆盖、目录隔离、并发写 | 读回不含明文 key；`statSync().mode & 0o777 === 0o600`；20 并发写后 JSON 可解析；env 优先于文件 |
-| `state-machine.test.js` | §6.2 每条合法边 + §6.3 守卫顺序 + 非法边 + 备注长度 + 角色 | 22 条合法迁移逐条通过；8 类非法迁移返回 `409` 且 `allowedActions` 非空；备注 9 字 → `E_NOTE_REQUIRED`；operator approve → `403` |
+| `state-machine.test.js` | §6.2 每条合法边 + §6.3 守卫顺序 + 非法边 + 备注长度 + 角色 | 24 条合法迁移逐条通过（含 B-1 新增的 `analyzing→returned`/`analyzing→rejected`）；8 类非法迁移返回 `409` 且 `allowedActions` 非空；备注 9 字 → `E_NOTE_REQUIRED`；operator approve → `403` |
 | `analysis.test.js` | R1/R3/R5/R6/R9/R10、覆盖率封顶、确定性、阈值参数化 | 0 块 → `high`+R1；乱码 → R6 带 `chunkId`；300 块 → `ratio=0.6667` 且 `risk!=='low'` 之外还须 `=== 'medium'`（无其他 warning 时）；同输入两次 `deepEqual`（去 `analyzedAt`）；改 `maxChunkChars=100` → R3 触发 |
 | `mock-adapter.test.js` | 场景码、推进（手动/定时）、409、`move` 成功/失败/目标解析中、`no_target`、0 块、乱码、超上限 | `advance({steps:99})` 后 `completed`；重复上传 409；`move_failed` → 任务 `failed`；`move_target_parsing` → 任务完成但目标 `processing` |
 | `real-adapter.test.js` | fake HTTP 契约（AC-R47/R48） | 路径/方法/`X-API-Key`/multipart 字段与文件名；成功信封解析；`move` + 进度解析；401/403/404/409/429/500/超时/拒连逐项归一；`move-targets` 返回 404 → `E_CAPABILITY_UNSUPPORTED` 且**不返回空数组**；与 mock 同一 `assertDocumentShape` 通过 |

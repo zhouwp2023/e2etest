@@ -14,6 +14,7 @@ const { startServer, fileForm, ADMIN, REVIEWER, OPERATOR } = require('./helpers/
 const { startFakeUpstream, json } = require('./helpers/fake-upstream');
 const { DocumentService } = require('../src/domain/documents');
 const { AppError, normalizeError } = require('../src/domain/errors');
+const { normalizeMoveTask } = require('../src/adapters/shape');
 
 /** 上传一份 Markdown（可带 mock 场景），推进到解析完成并 refresh，返回本地文档 id。 */
 async function uploadMarkdownScenario(s, kbId, scenario) {
@@ -131,7 +132,7 @@ test('B-1：低覆盖率文档 return 200 / reject 200 / approve 仍 422', async
 
 // ---------------- B-2 ----------------
 
-function makeIngestHarness({ getDocument, listDocuments, progress }) {
+function makeIngestHarness({ getDocument, listDocuments, progress, moveDocuments }) {
   const docs = [];
   const audits = [];
   const configRepo = {
@@ -160,7 +161,13 @@ function makeIngestHarness({ getDocument, listDocuments, progress }) {
     analysisRepo: { save: async () => {} },
     kbsRepo: { get: () => null },
     kbService: { effectiveProductionKbId: async () => null, checkTarget: async () => ({ ok: true }) },
-    adapter: { source: 'stub', getDocument, listDocuments, getMoveProgress: async () => progress },
+    adapter: {
+      source: 'stub',
+      getDocument,
+      listDocuments,
+      getMoveProgress: async () => progress,
+      moveDocuments: moveDocuments || (async () => progress),
+    },
     audit,
   });
   return { service, docs, audits };
@@ -230,7 +237,141 @@ test('B-2：同一篇文档解析完成时仍正常置 confirmed（正向路径�
   assert.strictEqual(audits.some((a) => a.action === 'ingest.done'), true);
 });
 
-// ---------------- M-1 ----------------
+// ---------------- N-1（评审新增风险） ----------------
+
+test('N-1：目标侧 id 只认显式字段，且无法核实时不得宣称「已移入正式库」', async () => {
+  // 1) 归一化层：`knowledge_ids` 是待移动的源 id，绝不当目标侧 id
+  assert.strictEqual(
+    normalizeMoveTask({ id: 'mv1', status: 'completed', knowledge_ids: ['kn_src'] }).targetKnowledgeId,
+    null,
+    'knowledge_ids 不得被当成 targetKnowledgeId',
+  );
+  assert.strictEqual(
+    normalizeMoveTask({ id: 'mv2', status: 'completed', knowledge_ids: ['kn_src'], target_knowledge_id: 'kn_dst' }).targetKnowledgeId,
+    'kn_dst',
+    '显式 target_knowledge_id 必须被采用',
+  );
+
+  // 2) 端到端：move 任务回显 knowledge_ids（源 id），源文档仍在源库 → 不得置 confirmed、不得谎称已移入
+  const { service, docs, audits } = makeIngestHarness({
+    getDocument: async (id) => {
+      if (id === 'kn_src') return { id: 'kn_src', kbId: 'kb_src', parseStatus: 'completed' };
+      throw new AppError('E_NOT_FOUND_404', { detail: { knowledgeId: id } });
+    },
+    listDocuments: async () => ({ items: [], total: 0 }),
+    progress: { id: 'mv1', status: 'completed', progress: 100, total: 1, processed: 1, knowledge_ids: ['kn_src'] },
+  });
+  const doc = {
+    ...ingestingDoc(),
+    id: 'doc_n1',
+    state: 'approved',
+    ingest: null,
+  };
+  docs.push(doc);
+
+  await service.submitIngest('doc_n1', ADMIN);
+  assert.strictEqual(doc.ingest.targetKnowledgeId, null, '提交时不得把源 id 当目标 id');
+  await service.pollIngest('doc_n1', ADMIN);
+
+  assert.strictEqual(doc.state, 'ingesting', '无法核实时必须停留在 ingesting');
+  assert.strictEqual(audits.some((a) => a.action === 'ingest.done'), false);
+  assert.ok(!doc.ingest.message.includes('已移入正式库'), `不得宣称已移入正式库，实际：${doc.ingest.message}`);
+  assert.match(doc.ingest.message, /不在目标库|找不到同一文档|无法确认/);
+});
+
+// ---------------- N-2（评审新增风险） ----------------
+
+test('N-2：批量刷新只推进「还可能自动前进」的文档（分析与冻结/终态不再被反复轮询）', async (t) => {
+  const s = await startServer(); // MOCK_STAGE_MS=60000：种子不会自己推进，状态由 refresh 驱动
+  t.after(() => s.close());
+
+  const list = await s.api('GET', '/api/knowledge-bases/kb_demo1/documents?pageSize=100', { actor: OPERATOR });
+  const byKnowledge = Object.fromEntries(list.data.items.map((d) => [d.knowledgeId, d]));
+  // 首屏：已完成解析但尚未分析的文档仍应被自动推进（M-2 不回归）
+  assert.strictEqual(byKnowledge.doc_huge.autoAdvance, true);
+  assert.strictEqual(byKnowledge.doc_stalled.autoAdvance, false, '冻结/停滞的解析中文档不应参与轮询');
+
+  const first = await s.api('POST', '/api/documents/refresh', { body: { kbId: 'kb_demo1' }, actor: OPERATOR });
+  assert.strictEqual(first.status, 200);
+  assert.ok(first.data.count >= 5, `首次批量刷新应推进多篇，实际 ${first.data.count}`);
+  assert.deepStrictEqual(first.data.failed, [], 'mock 下不应有失败项');
+
+  const listAfter = await s.api('GET', '/api/knowledge-bases/kb_demo1/documents?pageSize=100', { actor: OPERATOR });
+  const after = Object.fromEntries(listAfter.data.items.map((d) => [d.knowledgeId, d]));
+  assert.strictEqual(after.doc_huge.state, 'analyzing');
+  assert.strictEqual(after.doc_huge.analysisStatus, 'partial');
+  assert.strictEqual(after.doc_huge.autoAdvance, false, '分析已产出（partial）后不得再被轮询（N-2）');
+  assert.strictEqual(after.doc_ok.autoAdvance, false, '进入 awaiting_review 后不再轮询');
+  assert.strictEqual(after.doc_stalled.autoAdvance, false);
+  assert.strictEqual(after.doc_backlog.autoAdvance, false, '远端排队中的文档不参与轮询');
+
+  // 连续批量刷新：必须收敛到 0，且不再把 partial 文档拉进来重跑分析
+  const counts = [];
+  for (let i = 0; i < 3; i += 1) {
+    const bulk = await s.api('POST', '/api/documents/refresh', { body: { kbId: 'kb_demo1' }, actor: OPERATOR });
+    assert.strictEqual(bulk.status, 200);
+    counts.push(bulk.data.count);
+    assert.ok(!bulk.data.refreshed.includes(byKnowledge.doc_huge.id), 'partial 文档不得被批量刷新反复推进');
+  }
+  assert.deepStrictEqual(counts, [0, 0, 0], `批量刷新必须收敛，实际 ${JSON.stringify(counts)}`);
+
+  // 分析失败/低覆盖的审计不得随轮询增长
+  const audits = await s.api('GET', `/api/audit?docId=${byKnowledge.doc_huge.id}&action=analysis.failed&view=raw&pageSize=50`, { actor: ADMIN });
+  assert.strictEqual(audits.data.items.length, 1, '同一篇文档低覆盖只应留 1 条 analysis.failed，不随轮询放大');
+
+  // 分析失败（上游 5xx）的文档同样不再被自动轮询：否则每 3s 重试一次并追加一条审计（N-2）
+  // 用模块级 harness 构造「analyzing + analysis=null + 上游持续 5xx」：refresh 必然把分析打成 failed
+  const failedHarness = makeIngestHarness({
+    getDocument: async () => ({ id: 'kn_x', kbId: 'kb_demo1', parseStatus: 'completed' }),
+    listDocuments: async () => ({ items: [], total: 0 }),
+    progress: { id: 'mv0', status: 'processing', progress: 0, total: 1, processed: 0 },
+  });
+  failedHarness.service.adapter.listChunks = async () => {
+    throw new AppError('E_UPSTREAM_5XX', { detail: { endpoint: 'chunks' } });
+  };
+  const failing = {
+    id: 'doc_fail_analysis',
+    kbId: 'kb_demo1',
+    knowledgeId: 'kn_x',
+    title: '分析失败.txt',
+    state: 'analyzing',
+    remote: { parseStatus: 'completed', chunkCount: 5 },
+    analysis: null,
+    review: null,
+    reviewHistory: [],
+    ingest: null,
+    flags: {},
+    updatedAt: new Date().toISOString(),
+  };
+  failedHarness.docs.push(failing);
+
+  const round1 = await failedHarness.service.refreshInflight({ kbId: 'kb_demo1', actor: ADMIN });
+  assert.deepStrictEqual(round1.refreshed, ['doc_fail_analysis'], '分析未产出时仍应被自动推进');
+  assert.strictEqual(failing.analysis.status, 'failed');
+  const failedAuditCount = failedHarness.audits.filter((a) => a.action === 'analysis.failed').length;
+  assert.strictEqual(failedAuditCount, 1);
+
+  const round2 = await failedHarness.service.refreshInflight({ kbId: 'kb_demo1', actor: ADMIN });
+  const round3 = await failedHarness.service.refreshInflight({ kbId: 'kb_demo1', actor: ADMIN });
+  assert.deepStrictEqual(round2.refreshed, [], '分析失败后不得再被自动重试');
+  assert.deepStrictEqual(round3.refreshed, []);
+  assert.strictEqual(
+    failedHarness.audits.filter((a) => a.action === 'analysis.failed').length,
+    failedAuditCount,
+    '重复轮询不得放大 analysis.failed 审计',
+  );
+  assert.deepStrictEqual(round2.failed, [], '未被选中的文档不应出现在 failed 里（count 只数成功项）');
+
+  // 前端不再整页骨架重绘、有 in-flight 互斥、且轮询判定来自服务端 autoAdvance
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  assert.ok(app.includes('docs.filter((d) => d.autoAdvance)'), '列表轮询判定必须用服务端 autoAdvance');
+  assert.ok(app.includes('S.polling'), '轮询必须有 in-flight 互斥');
+  assert.ok(app.includes('render({ skeleton: false })'), '轮询重绘不得走骨架屏');
+});
+
+
 
 test('M-1：operator 的 resubmit 与 allowedActions 一致；审核结论动作仍 403', async (t) => {
   const s = await startServer();
