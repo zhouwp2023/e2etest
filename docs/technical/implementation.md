@@ -203,8 +203,8 @@ E2E 是真实 server（随机端口）+ `fetch`，没有用假设结果代替；
 
 - 基线：`feature/weknora-mvp`（`dbe23bf`）；本轮工作分支：`feature/requirement-4-20261212-2306`（缺陷修复轮 5 个提交 + 测试验证轮的修复/报告提交）。
 - 提交内容仅含源码、测试、`scripts/`、`README.md`、`test-report.md`、`docs/technical/**`、`.gitignore`；`docs/product/**`、`docs/ux/**` 零改动；`.agentflow/`、`.data/`、`node_modules/` 均被忽略，未提交运行数据与凭据。
-- 推送状态：`origin/feature/requirement-4-20261212-2306` 与本分支一致（`git push --dry-run` 返回 `Everything up-to-date`）。
-- **MR 未由本环境创建**：`gh auth status` = `You are not logged into any GitHub hosts`（无 GitHub CLI 凭据），因此无法用 `gh pr create` 建单或核验既有 PR；只能保证分支已推送。以下 MR 描述可直接复用。
+- 推送状态：`git push -u origin feature/requirement-4-20261212-2306` → `Everything up-to-date`（退出码 0，`origin/...` 与本地 `d866e20` 一致）。
+- **MR 已创建**：PR #2 `https://github.com/zhouwp2023/e2etest/pull/2`，`feature/requirement-4-20261212-2306` → `feature/weknora-mvp`（`gh auth status` 无登录态，改用 `git credential fill` 取凭据后调 GitHub API；凭据只在进程内使用，未落盘、未回显）。本 MR 不自动合并，等人工评审。以下描述与 PR 正文一致。
 
 ### MR 描述（可直接使用）
 

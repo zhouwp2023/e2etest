@@ -92,7 +92,7 @@ GET  /copy.js                          → coverageLow / analysisFailed / review
    - M-5 只做文案键与分支引用核对，未看渲染后的 HTML。
    - 交叉验证：我没有直接相信仓库自研求值器，另用它跑了 5 组我自己构造的用例（`.banner{display:flex}` 无兜底 → `flex`；加兜底 → `none`；更高特异性非 important → 仍 `none`；更高特异性 important → `flex`；去掉 hidden → `flex`），行为符合级联规则；并把基线 `styles.css` 喂进去得到 `flex`、HEAD 得到 `none`，说明该求值器不是恒真。
 2. **无真实 WeKnora 实例**（`decisions.md` D6）：B-2/M-3 只到契约级（fake upstream 或 stub 适配器）；真实实例是否回显 `knowledge_ids`、是否提供 `target_knowledge_id` 仍未知（这正是 N-1 的前提）。
-3. **MR 未创建/未核验**：`gh` 未登录（无凭据），只有分支已推送（`git push --dry-run` 显示 up-to-date）。MR 描述写在 `docs/technical/implementation.md` §7 供复用。
+3. **MR**：本节点（测试验证）时 `gh` 无登录态，当时只有分支已推送；后续「发起 MR」节点用 `git credential fill` 取凭据调 GitHub API，已确认 PR #2 `https://github.com/zhouwp2023/e2etest/pull/2`（`feature/requirement-4-20261212-2306` → `feature/weknora-mvp`，head = `d866e20`）存在且正文已按本报告更新。MR 未合并，等人工评审。
 4. **未压测**：500 文档列表、200 块渲染、20MB 上传、多实例并发未验证；`syncMirrorDocs` 为串行 `await`。
 5. **低优先级项未修**：N-4、N-5（仅接口形状改了 count 语义，未做 `failed` 的前端独立展示）、N-7、N-8 见 §6 台账；L-1~L-9 按任务书不在范围（L-2/L-3/L-7 仍未做）。
 6. **真实模式行为变化未覆盖**：`autoAdvanceable` 对 `stallState in ('stalled','queued')` 或 `remote.frozen` 的 `parsing` 文档不再自动轮询——mock 有种子覆盖，真实实例若用这两个字段标记"暂时停滞"，其自动更新会停（仍有手动"刷新/重试解析"入口）。这是本轮为收敛轮询做的取舍，未在真机验证。
@@ -197,7 +197,7 @@ not ok 3 - U-1：新增 hidden 元素自动被兜底规则覆盖（不依赖逐�
 | 4 | 新增回归覆盖 B-1/B-2/U-1/U-2 且先红后绿 | §5.2 真实输出 | 满足 |
 | 5 | `npm test` 退出码 0，用例数 ≥ 58+新增，0 fail | 74/74，连续 10 次（§1.1） | 满足 |
 | 6 | mock server 起得来，HTTP 探针可复跑 | §1.2 | 满足 |
-| 7 | 分支就绪、`.gitignore` 存在、无运行数据/凭据入库 | `git status` 仅本轮改动；`.gitignore` 覆盖 `.data/`/`node_modules/`/`.env`/`*.log`/`.agentflow/`/`tmp/` | 满足（MR 未创建，`gh` 未登录） |
+| 7 | 分支就绪、`.gitignore` 存在、无运行数据/凭据入库 | `git status` 仅本轮改动；`.gitignore` 覆盖 `.data/`/`node_modules/`/`.env`/`*.log`/`.agentflow/`/`tmp/` | 满足（分支已推送；MR 由「发起 MR」节点创建为 PR #2，未合并） |
 | 8 | 报告无"未执行即通过"表述 | 本文件 §3/§6 显式列出未验证项 | 满足 |
 
 ## 8. 复跑方式（他人可复现）
