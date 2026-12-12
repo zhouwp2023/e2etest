@@ -1,0 +1,2609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WeKnora 知识库构建管理后台 · 可操作原型</title>
+<style>
+/* ============ tokens ============ */
+:root{
+  --c-bg:#F4F6F9; --c-surface:#fff; --c-surface-2:#FAFBFC;
+  --c-border:#E2E6EC; --c-border-strong:#CDD4DE;
+  --c-text:#18202B; --c-text-2:#556171; --c-text-3:#8592A3;
+  --c-primary:#2456D6; --c-primary-hover:#1B45B3; --c-primary-soft:#EAF0FE;
+  --c-success:#0F7B57; --c-success-soft:#E6F5EE;
+  --c-warning:#A35A06; --c-warning-soft:#FDF2E2;
+  --c-danger:#BF2A1C; --c-danger-soft:#FDECEB;
+  --c-info:#1D63B8; --c-info-soft:#E9F2FC;
+  --c-backlog:#1B6BB0; --c-backlog-soft:#EEF6FD;
+  --c-neutral-soft:#EEF1F5;
+  --c-disabled-bg:#F1F3F6; --c-disabled-text:#A9B2C0;
+  --r-s:6px; --r-m:10px; --r-l:12px;
+  --sh-1:0 1px 2px rgba(16,24,40,.06);
+  --sh-2:0 8px 24px rgba(16,24,40,.12);
+  --sh-3:0 16px 48px rgba(16,24,40,.18);
+  --sidebar-w:224px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-size:14px;line-height:1.57;color:var(--c-text);background:var(--c-bg);
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,h4,p,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+button{font-family:inherit;font-size:inherit;color:inherit}
+a{color:var(--c-primary);text-decoration:none}
+:focus-visible{outline:2px solid var(--c-primary);outline-offset:2px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto;vertical-align:-3px}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+body.gray .app{filter:grayscale(1)}
+
+/* ============ shell ============ */
+.shell{display:flex;min-height:100vh;align-items:flex-start}
+.sidebar{
+  width:var(--sidebar-w);flex:0 0 var(--sidebar-w);background:var(--c-surface);
+  border-right:1px solid var(--c-border);height:100vh;position:sticky;top:0;
+  display:flex;flex-direction:column;z-index:200;
+}
+.brand{height:56px;display:flex;align-items:center;gap:9px;padding:0 16px;border-bottom:1px solid var(--c-border)}
+.brand-mark{width:26px;height:26px;border-radius:7px;background:var(--c-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:0 0 auto}
+.brand-txt{font-size:13px;font-weight:600;line-height:1.2}
+.brand-txt small{display:block;font-weight:400;font-size:11px;color:var(--c-text-3)}
+.nav{padding:12px 8px;display:flex;flex-direction:column;gap:2px;flex:1;overflow:auto}
+.nav-sec{font-size:11px;color:var(--c-text-3);padding:10px 12px 4px;letter-spacing:.04em}
+.nav-item{
+  display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:var(--r-s);
+  color:var(--c-text-2);cursor:pointer;border:0;background:none;text-align:left;width:100%;font-size:14px;
+}
+.nav-item:hover{background:#F5F7FA;color:var(--c-text)}
+.nav-item[aria-current="page"]{background:var(--c-primary-soft);color:var(--c-primary);font-weight:600}
+.nav-badge{margin-left:auto;background:var(--c-warning-soft);color:var(--c-warning);border-radius:999px;font-size:11px;padding:1px 7px;font-weight:600}
+.sidebar-foot{padding:12px 16px;border-top:1px solid var(--c-border);font-size:11px;color:var(--c-text-3);line-height:1.6}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:100vh}
+
+/* ============ topbar ============ */
+.topbar{
+  height:56px;position:sticky;top:0;z-index:100;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--c-border);
+  display:flex;align-items:center;gap:10px;padding:0 20px;
+}
+.hamburger{display:none}
+.crumb{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--c-text-2);min-width:0;overflow:hidden;white-space:nowrap}
+.crumb b{color:var(--c-text);font-weight:600}
+.crumb .ic{width:13px;height:13px;color:var(--c-text-3)}
+.spacer{flex:1}
+.mode-badge{
+  display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;
+  background:#152238;color:#fff;font-size:11px;font-weight:600;letter-spacing:.02em;
+}
+.conn-pill{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;
+  border:1px solid var(--c-border-strong);background:#fff;font-size:12px;color:var(--c-text-2);cursor:pointer;
+}
+.conn-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--c-text-3)}
+.conn-pill--ok .dot{background:var(--c-success)}
+.conn-pill--off .dot{background:var(--c-text-3)}
+.conn-pill--down .dot{background:var(--c-danger)}
+.conn-pill--warn .dot{background:var(--c-warning)}
+.role-btn{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;
+  border:1px solid var(--c-border-strong);background:#fff;font-size:12px;cursor:pointer;
+}
+.role-btn:hover{background:#F5F7FA}
+
+/* ============ banner / ctx bar ============ */
+.banner{display:flex;align-items:center;gap:10px;padding:10px 20px;font-size:13px;border-bottom:1px solid;position:sticky;top:56px;z-index:90}
+.banner .ic{width:16px;height:16px}
+.banner--danger{background:var(--c-danger-soft);color:var(--c-danger);border-color:#F3C9C4}
+.banner--warn{background:var(--c-warning-soft);color:var(--c-warning);border-color:#F0DCBB}
+.banner--info{background:var(--c-info-soft);color:var(--c-info);border-color:#CFE0F5}
+.banner .spacer{flex:1}
+.ctxbar{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 32px;background:var(--c-surface);
+  border-bottom:1px solid var(--c-border);font-size:12px;color:var(--c-text-2);
+}
+.ctxbar b{color:var(--c-text);font-size:13px}
+.ctxbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.target-bar{
+  display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;margin-top:10px;
+  background:var(--c-warning-soft);border:1px solid #F0DCBB;border-radius:var(--r-s);
+  color:var(--c-warning);font-size:12px;cursor:pointer;text-align:left;
+}
+.target-bar .ic{width:14px;height:14px}
+
+/* ============ content ============ */
+.content{padding:24px 32px 96px;max-width:1280px;width:100%;margin:0 auto;flex:1}
+.page-head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.page-head h1{font-size:26px;line-height:34px;font-weight:600;letter-spacing:-.01em}
+.page-head .sub{font-size:13px;color:var(--c-text-2);margin-top:4px;max-width:640px}
+.page-head .right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card{background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--r-m);padding:20px}
+.card + .card{margin-top:16px}
+.card-h{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.card-h h2,.card-h h3{font-size:16px;line-height:24px;font-weight:600}
+.card-h .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.muted{color:var(--c-text-2)}
+.tiny{font-size:12px;color:var(--c-text-3)}
+.hr{height:1px;background:var(--c-border);margin:16px 0;border:0}
+.row{display:flex;align-items:center;gap:8px}
+.wrap{flex-wrap:wrap}
+.mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt24{margin-top:24px}
+
+/* ============ buttons ============ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;
+  border-radius:var(--r-s);border:1px solid transparent;font-size:14px;font-weight:500;cursor:pointer;
+  white-space:nowrap;background:#fff;color:var(--c-text);transition:background .12s,border-color .12s,box-shadow .12s;
+}
+.btn .ic{width:15px;height:15px}
+.btn--primary{background:var(--c-primary);color:#fff}
+.btn--primary:hover{background:var(--c-primary-hover)}
+.btn--secondary{border-color:var(--c-border-strong);color:var(--c-text)}
+.btn--secondary:hover{background:#F5F7FA}
+.btn--ghost{background:transparent;color:var(--c-text-2);border-color:transparent}
+.btn--ghost:hover{background:#F1F4F8;color:var(--c-text)}
+.btn--danger{background:var(--c-danger);color:#fff}
+.btn--danger:hover{background:#A52215}
+.btn--sm{height:28px;padding:0 10px;font-size:13px;border-radius:var(--r-s)}
+.btn--sm .ic{width:13px;height:13px}
+.btn--lg{height:44px;padding:0 18px;font-size:15px}
+.btn--block{width:100%}
+.btn[disabled]{background:var(--c-disabled-bg);color:var(--c-disabled-text);border-color:var(--c-border);cursor:not-allowed}
+.btn--danger[disabled]{background:var(--c-disabled-bg);color:var(--c-disabled-text)}
+.btn--link{background:none;border:0;color:var(--c-primary);padding:0;height:auto;font-size:13px;font-weight:500}
+.btn--link:hover{text-decoration:underline}
+.btn.is-loading{position:relative;color:transparent!important}
+.btn.is-loading .ic{visibility:hidden}
+.btn.is-loading::before{
+  content:"";position:absolute;width:14px;height:14px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.9);border-top-color:transparent;animation:spin .75s linear infinite;
+}
+.btn--secondary.is-loading::before,.btn--ghost.is-loading::before{border-color:var(--c-text-3);border-top-color:transparent}
+@keyframes spin{to{transform:rotate(360deg)}}
+.link-strong{background:none;border:0;padding:0;color:var(--c-text);font-size:13px;font-weight:500;cursor:pointer;text-align:left}
+.link-strong:hover{color:var(--c-primary);text-decoration:underline}
+
+/* ============ form ============ */
+.field{margin-bottom:16px}
+.field > label{display:block;font-size:13px;font-weight:500;margin-bottom:6px}
+.field .req{color:var(--c-danger);margin-left:2px}
+.inp,.sel,.ta{
+  width:100%;height:36px;padding:0 10px;border:1px solid var(--c-border-strong);border-radius:var(--r-s);
+  background:#fff;font-size:14px;color:var(--c-text);font-family:inherit;
+}
+.ta{height:auto;min-height:96px;padding:8px 10px;line-height:1.6;resize:vertical}
+.inp:focus,.sel:focus,.ta:focus{outline:2px solid var(--c-primary);outline-offset:1px;border-color:var(--c-primary)}
+.inp[aria-invalid="true"],.ta[aria-invalid="true"]{border-color:var(--c-danger)}
+.help{font-size:12px;color:var(--c-text-3);margin-top:5px;line-height:1.5}
+.err{font-size:12px;color:var(--c-danger);margin-top:5px;display:flex;gap:4px;align-items:flex-start}
+.err .ic{width:13px;height:13px;margin-top:2px}
+.counter{font-size:11px;color:var(--c-text-3);text-align:right;margin-top:4px}
+.counter.is-over{color:var(--c-danger);font-weight:600}
+.inp-group{display:flex;gap:6px}
+.inp-group .btn{flex:0 0 auto}
+.seg{display:inline-flex;border:1px solid var(--c-border-strong);border-radius:var(--r-s);overflow:hidden;background:#fff}
+.seg button{height:30px;padding:0 12px;border:0;background:#fff;font-size:13px;color:var(--c-text-2);cursor:pointer;border-right:1px solid var(--c-border)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--c-primary-soft);color:var(--c-primary);font-weight:600}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer}
+.check input{margin:3px 0 0;width:15px;height:15px;accent-color:var(--c-primary)}
+
+/* ============ badges ============ */
+.badge{
+  display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:999px;
+  font-size:12px;font-weight:500;white-space:nowrap;border:1px solid;line-height:1;
+}
+.badge .ic{width:13px;height:13px}
+.badge--info{background:var(--c-info-soft);color:var(--c-info);border-color:#CFE0F5}
+.badge--backlog{background:var(--c-backlog-soft);color:var(--c-backlog);border-color:#CFE4F5}
+.badge--warn{background:var(--c-warning-soft);color:var(--c-warning);border-color:#F0DCBB}
+.badge--danger{background:var(--c-danger-soft);color:var(--c-danger);border-color:#F4CFCA}
+.badge--success{background:var(--c-success-soft);color:var(--c-success);border-color:#C3E5D5}
+.badge--neutral{background:var(--c-neutral-soft);color:var(--c-text-2);border-color:var(--c-border)}
+.badge--dashed{background:#fff;color:var(--c-text-3);border:1px dashed var(--c-border-strong)}
+.badge--sm{height:20px;font-size:11px;padding:0 7px}
+.badge--sm .ic{width:11px;height:11px}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+/* ============ table ============ */
+.tbl-wrap{border:1px solid var(--c-border);border-radius:var(--r-m);overflow:hidden;background:var(--c-surface)}
+table.tbl{width:100%;border-collapse:collapse}
+.tbl thead th{
+  background:var(--c-surface-2);height:40px;font-size:13px;font-weight:500;color:var(--c-text-2);
+  text-align:left;padding:0 12px;border-bottom:1px solid var(--c-border);white-space:nowrap;
+}
+.tbl thead th:first-child{padding-left:16px}
+.tbl tbody td{height:44px;padding:8px 12px;border-bottom:1px solid var(--c-border);font-size:13px;vertical-align:middle}
+.tbl tbody td:first-child{padding-left:16px}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl tbody tr:hover{background:#F8FAFC}
+.tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+.cell-sub{font-size:11px;color:var(--c-text-3);margin-top:1px}
+.row-alert td:first-child{box-shadow:inset 3px 0 0 var(--c-danger)}
+.row-warn td:first-child{box-shadow:inset 3px 0 0 var(--c-warning)}
+.row-info td:first-child{box-shadow:inset 3px 0 0 var(--c-info)}
+.row-dim{opacity:.55}
+.tbl-foot{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--c-border);font-size:12px;color:var(--c-text-2)}
+.pager{margin-left:auto;display:flex;gap:4px}
+.pager button{min-width:30px;height:30px;border:1px solid var(--c-border);background:#fff;border-radius:var(--r-s);font-size:12px;cursor:pointer;color:var(--c-text-2)}
+.pager button[aria-current="true"]{background:var(--c-primary-soft);color:var(--c-primary);border-color:#C9D8FA;font-weight:600}
+
+/* ============ bars / progress ============ */
+.bar{height:4px;border-radius:999px;background:var(--c-border);overflow:hidden;min-width:64px}
+.bar > i{display:block;height:100%;border-radius:999px;background:var(--c-info);transition:width .3s linear}
+.bar--warn > i{background:var(--c-warning)}
+.bar--danger > i{background:var(--c-danger)}
+.bar--success > i{background:var(--c-success)}
+.bar--lg{height:6px}
+.prog-row{display:flex;align-items:center;gap:10px}
+.prog-num{font-size:13px;font-variant-numeric:tabular-nums;color:var(--c-text-2);min-width:44px;text-align:right}
+
+/* ============ kb cards ============ */
+.kb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.kb-card{
+  background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--r-m);padding:18px 20px 16px;
+  display:flex;flex-direction:column;gap:8px;transition:box-shadow .12s,border-color .12s;
+}
+.kb-card:hover{box-shadow:var(--sh-1);border-color:var(--c-border-strong)}
+.kb-card h3{font-size:16px;line-height:24px;font-weight:600;display:flex;align-items:center;gap:8px}
+.kb-desc{font-size:13px;color:var(--c-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kb-metrics{font-size:12px;color:var(--c-text-2);display:flex;gap:10px;align-items:center}
+.kb-metrics b{color:var(--c-text);font-size:14px;font-variant-numeric:tabular-nums}
+.kb-metrics b.hot{color:var(--c-warning)}
+.kb-meta{font-size:11px;color:var(--c-text-3)}
+.kb-card-foot{display:flex;align-items:center;gap:8px;margin-top:4px}
+.kb-card-foot .btn{margin-left:auto}
+
+/* ============ tabs ============ */
+.tabs{display:flex;gap:24px;border-bottom:1px solid var(--c-border);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  height:40px;display:inline-flex;align-items:center;gap:6px;border:0;background:none;cursor:pointer;
+  font-size:14px;color:var(--c-text-2);border-bottom:2px solid transparent;white-space:nowrap;padding:0 2px;
+}
+.tab[aria-selected="true"]{color:var(--c-primary);border-bottom-color:var(--c-primary);font-weight:600}
+.tab .badge{margin-left:2px}
+
+/* ============ empty / error ============ */
+.state{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:56px 24px;gap:10px}
+.state > .ic{width:40px;height:40px;color:var(--c-text-3);stroke-width:1.4}
+.state h3{font-size:16px;font-weight:600}
+.state p{font-size:14px;color:var(--c-text-2);max-width:440px}
+.state .acts{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center}
+.state--error > .ic{color:var(--c-danger)}
+.detail-fold{margin-top:8px}
+.detail-fold summary{font-size:12px;color:var(--c-text-3);cursor:pointer}
+.detail-fold pre{margin:6px 0 0;font-size:12px;background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:6px;padding:8px;overflow:auto;color:var(--c-text-2)}
+
+/* ============ skeleton ============ */
+.sk{background:linear-gradient(90deg,#EDF0F4 25%,#F6F8FA 37%,#EDF0F4 63%);background-size:400% 100%;animation:sk 1.4s ease infinite;border-radius:6px}
+@keyframes sk{0%{background-position:100% 50%}100%{background-position:0 50%}}
+.sk-line{height:12px;margin:8px 0}
+.sk-card{height:150px;border-radius:var(--r-m)}
+.sk-row{height:44px;border-bottom:1px solid var(--c-border)}
+
+/* ============ kpi ============ */
+.kpi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.kpi{border:1px solid var(--c-border);border-radius:var(--r-m);padding:14px 16px;background:var(--c-surface)}
+.kpi .k{font-size:12px;color:var(--c-text-2)}
+.kpi .v{font-size:24px;line-height:32px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
+.kpi .v small{font-size:12px;font-weight:400;color:var(--c-text-3);margin-left:4px}
+
+/* ============ upload ============ */
+.conn-grid{display:grid;grid-template-columns:minmax(0,520px) minmax(0,1fr);gap:24px;align-items:start}
+.upload-grid{display:grid;grid-template-columns:minmax(0,760px) 320px;gap:24px;align-items:start}
+.dropzone{
+  border:1.5px dashed var(--c-border-strong);border-radius:var(--r-m);background:var(--c-surface-2);
+  padding:28px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;
+}
+.dropzone .ic{width:32px;height:32px;color:var(--c-text-3)}
+.q-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.q-item{border:1px solid var(--c-border);border-radius:var(--r-s);padding:10px 12px;background:#fff}
+.q-name{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.q-meta{font-size:11px;color:var(--c-text-3);margin-top:1px}
+.q-status{margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.q-item--error{border-color:#F4CFCA;background:#FFF9F8}
+.q-item--warn{border-color:#F0DCBB;background:#FFFDF7}
+.summary{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:var(--r-s);
+  background:var(--c-surface-2);border:1px solid var(--c-border);font-size:13px;margin-bottom:12px;
+}
+
+/* ============ doc detail ============ */
+.doc-head{background:var(--c-surface);border-bottom:1px solid var(--c-border);padding:16px 32px 0;position:sticky;top:56px;z-index:50}
+.doc-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.doc-title-row h1{font-size:20px;line-height:28px;font-weight:600}
+.doc-meta{font-size:12px;color:var(--c-text-2);margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.doc-badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.guard-note{font-size:12px;color:var(--c-text-2);margin-top:8px;display:flex;align-items:center;gap:6px;padding-bottom:8px}
+.doc-head .tabs{margin-top:4px}
+.doc-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start}
+.doc-rail{position:sticky;top:230px;display:none}
+@media (min-width:1280px){.doc-grid.has-rail .doc-rail{display:block}}
+.rail-item{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--c-border);font-size:13px}
+.rail-item:last-child{border-bottom:0}
+.rail-item .k{color:var(--c-text-2)}
+.timeline{display:flex;flex-direction:column;gap:0}
+.tl-item{display:grid;grid-template-columns:18px 1fr auto;gap:10px;padding:10px 0;position:relative}
+.tl-item:not(:last-child)::before{content:"";position:absolute;left:8px;top:26px;bottom:-2px;width:1.5px;background:var(--c-border)}
+.tl-dot{width:11px;height:11px;border-radius:50%;border:2px solid var(--c-border-strong);background:#fff;margin-top:5px;z-index:1}
+.tl-item--ok .tl-dot{border-color:var(--c-success);background:var(--c-success)}
+.tl-item--run .tl-dot{border-color:var(--c-info);background:var(--c-info)}
+.tl-item--fail .tl-dot{border-color:var(--c-danger);background:var(--c-danger)}
+.tl-item--wait .tl-dot{border-color:var(--c-border-strong);background:#fff}
+.tl-name{font-size:13px;font-weight:500}
+.tl-desc{font-size:12px;color:var(--c-text-2)}
+.tl-time{font-size:12px;color:var(--c-text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tl-item--fail{background:var(--c-danger-soft);border-radius:var(--r-s);box-shadow:inset 3px 0 0 var(--c-danger);padding-left:8px;margin-left:-8px}
+.chunk-card{border:1px solid var(--c-border);border-radius:var(--r-m);padding:14px 16px;background:#fff}
+.chunk-card + .chunk-card{margin-top:10px}
+.chunk-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chunk-idx{font-size:12px;font-weight:600;color:var(--c-text-2);font-variant-numeric:tabular-nums}
+.chunk-body{font-size:13px;line-height:1.7;color:var(--c-text-2);margin-top:8px;white-space:pre-wrap;max-height:132px;overflow:hidden;position:relative}
+.chunk-body.is-open{max-height:none}
+.chunk-body::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;background:linear-gradient(transparent,#fff)}
+.chunk-body.is-open::after{display:none}
+.chunk-card.is-target{box-shadow:0 0 0 2px var(--c-primary);border-color:var(--c-primary)}
+.finding{border:1px solid var(--c-border);border-radius:var(--r-m);padding:12px 14px;background:#fff}
+.finding + .finding{margin-top:10px}
+.finding--blocker{border-color:#F4CFCA;box-shadow:inset 3px 0 0 var(--c-danger);background:#FFFCFB}
+.finding--warning{box-shadow:inset 3px 0 0 var(--c-warning)}
+.finding--info{box-shadow:inset 3px 0 0 var(--c-border-strong)}
+.finding-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:500}
+.evidence{
+  font-size:12px;color:var(--c-text-2);background:var(--c-surface-2);border:1px solid var(--c-border);
+  border-radius:var(--r-s);padding:6px 8px;margin-top:8px;
+}
+.finding-acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{
+  height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--c-border-strong);background:#fff;
+  font-size:13px;color:var(--c-text-2);cursor:pointer;
+}
+.chip[aria-pressed="true"]{background:var(--c-primary-soft);border-color:#C9D8FA;color:var(--c-primary);font-weight:600}
+.claim-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:var(--r-s);background:var(--c-surface-2);border:1px solid var(--c-border);font-size:13px}
+.claim-bar .right{margin-left:auto;display:flex;gap:8px}
+
+/* ============ overlay ============ */
+#overlay{position:fixed;inset:0;z-index:390;display:none}
+#overlay.open{display:block}
+.ov-mask{position:absolute;inset:0;background:rgba(16,24,40,.45)}
+.modal{
+  position:relative;margin:8vh auto 0;width:min(560px,calc(100% - 32px));background:#fff;border-radius:var(--r-l);
+  box-shadow:var(--sh-3);z-index:400;max-height:84vh;display:flex;flex-direction:column;
+}
+.modal--wide{width:min(640px,calc(100% - 32px))}
+.modal-h{padding:18px 20px;border-bottom:1px solid var(--c-border);display:flex;align-items:center;gap:8px}
+.modal-h h2{font-size:18px;line-height:26px;font-weight:600}
+.modal-b{padding:18px 20px;overflow:auto;font-size:14px;line-height:1.6}
+.modal-f{padding:14px 20px;border-top:1px solid var(--c-border);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.modal .close{margin-left:auto;border:0;background:none;cursor:pointer;color:var(--c-text-3);font-size:18px;line-height:1}
+.drawer{
+  position:absolute;top:0;right:0;bottom:0;width:min(480px,100%);background:#fff;z-index:300;
+  box-shadow:var(--sh-3);display:flex;flex-direction:column;
+}
+.drawer-h{padding:16px 18px;border-bottom:1px solid var(--c-border);display:flex;align-items:center;gap:8px}
+.drawer-h h2{font-size:16px;font-weight:600}
+.drawer-b{padding:16px 18px;overflow:auto;flex:1}
+.drawer-f{padding:12px 18px;border-top:1px solid var(--c-border);display:flex;gap:8px;justify-content:flex-end}
+#toasts{position:fixed;right:20px;bottom:20px;z-index:500;display:flex;flex-direction:column;gap:8px;max-width:340px}
+.toast{
+  background:#152238;color:#fff;border-radius:var(--r-m);padding:10px 12px;font-size:13px;
+  display:flex;gap:8px;align-items:flex-start;box-shadow:var(--sh-2);animation:tin .18s ease-out;
+}
+.toast--error{background:#7A1C12}
+.toast--ok{background:#0C5C42}
+.toast .btn--link{color:#9EC1FF}
+@keyframes tin{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+
+/* ============ demo panel ============ */
+#demoFab{
+  position:fixed;left:236px;bottom:16px;z-index:600;height:34px;padding:0 12px;border-radius:999px;
+  border:1px dashed #7A869A;background:#fff;color:#39424F;font-size:12px;cursor:pointer;box-shadow:var(--sh-1);
+}
+#demoPanel{
+  position:fixed;left:236px;bottom:60px;z-index:600;width:300px;max-height:70vh;overflow:auto;
+  background:#1C2431;color:#E6EAF0;border-radius:12px;padding:14px;font-size:12px;box-shadow:var(--sh-3);display:none;
+}
+#demoPanel.open{display:block}
+#demoPanel h4{font-size:12px;margin:0 0 6px;color:#9FB0C7;letter-spacing:.04em;font-weight:600}
+#demoPanel .grp{margin-bottom:12px}
+#demoPanel .opts{display:flex;flex-wrap:wrap;gap:6px}
+#demoPanel button{
+  border:1px solid #3A4658;background:#242E3D;color:#D7DEE9;border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer;
+}
+#demoPanel button[aria-pressed="true"]{background:#2F6BFF;border-color:#2F6BFF;color:#fff;font-weight:600}
+#demoPanel .note{color:#8C9BB0;line-height:1.5;margin-top:4px}
+#demoPanel .divider{height:1px;background:#313C4C;margin:10px 0}
+
+/* ============ responsive ============ */
+.fixed-action{display:none}
+@media (max-width:1279px){
+  .doc-grid{grid-template-columns:minmax(0,1fr)}
+  .doc-rail{position:static;top:auto}
+  .upload-grid{grid-template-columns:minmax(0,1fr) 280px}
+  .col-hide{display:none}
+}
+@media (max-width:1023px){
+  #demoFab{left:16px}
+  #demoPanel{left:16px}
+  .conn-grid{grid-template-columns:minmax(0,1fr)}
+  .sidebar{
+    position:fixed;left:0;top:0;transform:translateX(-100%);transition:transform .2s ease;
+    box-shadow:var(--sh-3);width:264px;flex-basis:264px;
+  }
+  .sidebar.open{transform:none}
+  .hamburger{display:inline-flex}
+  .content{padding:20px 20px 96px}
+  .doc-head{padding:14px 20px 0}
+  .ctxbar{padding:8px 20px}
+  .upload-grid{grid-template-columns:minmax(0,1fr)}
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .banner{top:56px}
+}
+@media (max-width:767px){
+  body{font-size:14px}
+  .content{padding:16px 16px 104px}
+  .topbar{padding:0 12px;gap:6px}
+  .topbar .crumb{font-size:12px}
+  .mode-badge{font-size:10px;padding:0 6px;gap:3px}
+  .conn-pill span:last-child{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+  .role-btn{max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;line-height:26px}
+  .page-head h1{font-size:20px;line-height:28px}
+  .card{padding:16px}
+  .doc-head{padding:12px 16px 0;position:static}
+  .doc-title-row h1{font-size:17px;line-height:24px}
+  .ctxbar{padding:8px 16px;font-size:11px}
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .kpi .v{font-size:20px;line-height:28px}
+  .kb-grid{grid-template-columns:1fr}
+  .doc-grid{gap:0}
+  /* 表格 → 卡片 */
+  table.tbl thead{display:none}
+  table.tbl,table.tbl tbody,table.tbl tr,table.tbl td{display:block;width:100%}
+  table.tbl tr{border:1px solid var(--c-border);border-radius:var(--r-m);margin:10px 0;padding:4px 0;background:#fff}
+  table.tbl tbody td{height:auto;border-bottom:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:13px;box-shadow:none!important}
+  table.tbl tbody td::before{content:attr(data-label);color:var(--c-text-3);font-size:12px;flex:0 0 auto}
+  table.tbl tbody td > *{text-align:right}
+  table.tbl tbody td[data-label=""]::before{content:""}
+  .tbl-wrap{border:0;background:transparent;border-radius:0}
+  .tbl-foot{border-top:0;padding:8px 12px}
+  .row-alert td:first-child{border-left:3px solid var(--c-danger)}
+  .row-warn td:first-child{border-left:3px solid var(--c-warning)}
+  .row-info td:first-child{border-left:3px solid var(--c-info)}
+  /* 固定底部主操作 */
+  .fixed-action{
+    display:flex;position:fixed;left:0;right:0;bottom:0;z-index:80;background:#fff;border-top:1px solid var(--c-border);
+    padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px));gap:8px;
+  }
+  .fixed-action .btn{flex:1;height:44px}
+  .btn{height:40px}
+  .btn--sm{height:32px}
+  .inp,.sel{height:44px}
+  .modal{width:100%;max-width:100%;margin:0;border-radius:0;position:fixed;inset:0;max-height:none}
+  .modal-b{flex:1}
+  .drawer{width:100%}
+  #toasts{left:12px;right:12px;bottom:auto;top:12px;max-width:none}
+  .state{padding:36px 16px}
+  .state p{font-size:13px}
+  .chips{gap:6px}
+  .chip{height:32px;font-size:12px;padding:0 10px}
+  .doc-badges{gap:6px}
+  .banner{position:static;flex-wrap:wrap;gap:6px;font-size:12px}
+  .banner .spacer{display:none}
+  #demoPanel{width:calc(100% - 32px);left:16px;top:100px;bottom:auto;max-height:62vh}
+  #demoFab{bottom:auto;top:62px;left:16px;height:28px;font-size:11px}
+}
+</style>
+</head>
+<body>
+
+<!-- ======= 内联图标（无外部资源） ======= -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9.5v4.2"/><circle cx="12" cy="16.8" r=".75" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+  <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8.5" opacity=".4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.7 2.3c-.7.4-1.3 1-1.3 1.8v.3"/><circle cx="12" cy="17.1" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16.5V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3.5a.5.5 0 0 0 .5.5h15a.5.5 0 0 0 .5-.5V16"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6h11M8.5 12h11M8.5 18h11"/><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="m9 12 2.2 2.2L15 10"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v6M15 3v6"/><path d="M6 9h12v2a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5l-4-4L4 16z"/><path d="m14.5 5.5 4 4"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 10.5 13.5"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20.5 4.5V9h-4.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m15.8 15.8 4.7 4.7"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3.5 6h17M3.5 12h17M3.5 18h17"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5"/><path d="m7 10.5 5 5 5-5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<div class="app shell" id="app"></div>
+<div id="overlay"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<button id="demoFab" type="button" aria-expanded="false">原型演示工具</button>
+<div id="demoPanel" role="group" aria-label="原型演示工具（非产品界面）"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     1. 状态与演示数据
+     ========================================================= */
+  const ROLE_LABEL = {
+    admin: '管理员 · 陈工',
+    operator: '运营 · 张三',
+    reviewer: '审核员 · 李四',
+    viewer: '观察者 · 王五'
+  };
+
+  const S = {
+    role: 'admin',
+    conn: 'ok',          // ok | none | down
+    data: 'normal',      // normal | empty | loading | error | forbidden
+    docScene: 'auto',    // auto | failed | backlog | stalled | zero
+    testResult: 'ok',    // ok | 401 | timeout
+    ingestResult: 'ok',  // ok | fail
+    target: 'ok',        // ok | missing
+    sidebar: false,
+    gray: false,
+    diag: { state: 'idle', step: -1, results: [] },
+    form: { address: 'http://10.20.30.40:8080', key: '', tenant: '', mdTitle: '', mdBody: '', mdStatus: 'publish', url: '', urlTitle: '' },
+    upTab: 'file',
+    queue: [],
+    claimed: {},
+    kbFilter: 'all',
+    reviewFilter: 'all',
+    auditFilter: { actor: 'all', action: 'all' },
+    docTab: 'overview',
+    chunkType: 'text',
+    chunkOpen: {},
+    targetChunk: null,
+    listDocTab: {},
+    modal: null,
+    drawer: null,
+    titleEditing: false,
+    resubmit: {},
+    docPatch: {},        // docId -> {admission, phase, ...} 运行时变更
+    extraDocs: [],       // 新上传的文档
+    audit: [],
+    toasts: []
+  };
+
+  const KBS = [
+    { id: 'kb-1', name: '客服知识库（隔离库）', desc: '客服话术、退换货政策、常见问题，审核通过后移入正式库', type: 'document', docs: 128, pending: 12, model: 'bge-m3', owner: '张三', updated: '2026-12-12 10:22', target: '正式库 · 客服' },
+    { id: 'kb-2', name: '产品手册（隔离库）', desc: '产品规格、使用说明、版本更新记录', type: 'document', docs: 64, pending: 3, model: 'bge-m3', owner: '李四', updated: '2026-12-12 09:40', target: '正式库 · 产品' },
+    { id: 'kb-3', name: '制度文件（隔离库）', desc: '内部制度、流程规范，尚未配置正式库', type: 'document', docs: 41, pending: 0, model: 'text-embedding-3', owner: '王五', updated: '2026-12-11 18:03', target: null },
+    { id: 'kb-4', name: 'FAQ 速查库', desc: '问答型知识库（库型不受本后台构建支持）', type: 'faq', docs: 12, pending: 0, model: 'bge-m3', owner: '张三', updated: '2026-12-10 16:20', target: null }
+  ];
+
+  const SEED_DOCS = [
+    { id: 'doc-1', kbId: 'kb-1', title: '售后退换货政策 v3.2.pdf', source: 'file', size: '1.2 MB', phase: 'parsing', progress: 45, waitMin: 3, admission: '待分析', risk: null, blockers: 0, uploader: '张三', dur: '3 分钟', chunks: null, coverage: null },
+    { id: 'doc-2', kbId: 'kb-1', title: '客服话术手册（2026 版）.docx', source: 'file', size: '860 KB', phase: 'backlogged', waitMin: 14, admission: '待分析', risk: null, blockers: 0, uploader: '李四', dur: '14 分钟', chunks: null, coverage: null },
+    { id: 'doc-3', kbId: 'kb-1', title: '会员权益说明.md', source: 'md', size: '14 KB', phase: 'stalled', waitMin: 26, admission: '待分析', risk: null, blockers: 0, uploader: '张三', dur: '26 分钟', chunks: null, coverage: null },
+    { id: 'doc-4', kbId: 'kb-1', title: 'https://policy.example.internal/refund', source: 'url', size: '—', phase: 'failed', admission: '解析失败', risk: null, blockers: 0, uploader: '王五', dur: '2 分钟', chunks: 0, coverage: null,
+      err: 'PDF 第 42 页之后的文本层无法读取（解析器返回空内容），文档可能被加密或为扫描件。', errStage: '解析（文本抽取）', errCode: 'E_PDF_TEXT_LAYER' },
+    { id: 'doc-5', kbId: 'kb-1', title: '发票开具流程.md', source: 'md', size: '8 KB', phase: 'completed', admission: '待审核', risk: 'high', blockers: 2, uploader: '李四', dur: '1 分钟', chunks: 24, coverage: 100, waitMin: 130 },
+    { id: 'doc-6', kbId: 'kb-1', title: '投诉处理规范.pdf', source: 'file', size: '3.1 MB', phase: 'completed', admission: '已通过待入库', risk: 'low', blockers: 0, uploader: '张三', dur: '2 分钟', chunks: 18, coverage: 100 },
+    { id: 'doc-7', kbId: 'kb-1', title: '物流时效说明.docx', source: 'file', size: '640 KB', phase: 'completed', admission: '入库中', progress: 62, risk: 'low', blockers: 0, uploader: '李四', dur: '1 分钟', chunks: 12, coverage: 100 },
+    { id: 'doc-8', kbId: 'kb-1', title: '旧版退款规则.pdf', source: 'file', size: '980 KB', phase: 'completed', admission: '已退回', risk: 'medium', blockers: 0, uploader: '王五', dur: '2 分钟', chunks: 16, coverage: 100 },
+    { id: 'doc-9', kbId: 'kb-1', title: '常见问题汇总 v1.md', source: 'md', size: '22 KB', phase: 'completed', admission: '已入库', risk: 'low', blockers: 0, uploader: '张三', dur: '1 分钟', chunks: 20, coverage: 100 },
+    { id: 'doc-10', kbId: 'kb-1', title: '客服质检标准.pdf', source: 'file', size: '2.2 MB', phase: 'completed', admission: '待审核', risk: 'medium', blockers: 0, uploader: '张三', dur: '4 分钟', chunks: 32, coverage: 100, waitMin: 65 },
+    { id: 'doc-11', kbId: 'kb-1', title: '产品退市通知.md', source: 'md', size: '6 KB', phase: 'completed', admission: '待审核', risk: 'low', blockers: 0, uploader: '王五', dur: '1 分钟', chunks: 9, coverage: 100, waitMin: 40 },
+    { id: 'doc-12', kbId: 'kb-1', title: '会员日活动规则.docx', source: 'file', size: '420 KB', phase: 'completed', admission: '审核中', risk: 'low', blockers: 0, uploader: '李四', dur: '1 分钟', chunks: 14, coverage: 100, waitMin: 12, claimedBy: '赵六', remain: 18 },
+    { id: 'doc-13', kbId: 'kb-1', title: '退款时效对照表.xlsx', source: 'file', size: '88 KB', phase: 'completed', admission: '待审核', risk: 'medium', blockers: 0, uploader: '张三', dur: '1 分钟', chunks: 11, coverage: 75, waitMin: 8 }
+  ];
+  let DOCS = SEED_DOCS.map(function (d) { return Object.assign({}, d); });
+
+  const SEED_AUDIT = [
+    { time: '2026-12-12 10:22:31', actor: '李四', role: '审核员', obj: '发票开具流程.md', action: '审核通过', result: '成功', source: '演示', flags: ['豁免'] },
+    { time: '2026-12-12 10:05:12', actor: '系统', role: '系统', obj: '售后退换货政策 v3.2.pdf', action: '解析开始', result: '成功', source: '演示', flags: [] },
+    { time: '2026-12-12 09:58:40', actor: '王五', role: '运营', obj: 'https://policy.example.internal/refund', action: '解析失败', result: '失败 · E_PDF_TEXT_LAYER', source: '演示', flags: [] },
+    { time: '2026-12-12 09:44:02', actor: '张三', role: '运营', obj: '投诉处理规范.pdf', action: '上传完成', result: '成功', source: '演示', flags: [] },
+    { time: '2026-12-12 09:31:55', actor: '系统', role: '系统', obj: '物流时效说明.docx', action: '入库提交', result: '成功', source: '演示', flags: [] },
+    { time: '2026-12-12 09:12:18', actor: '陈工', role: '管理员', obj: '制度文件（隔离库）', action: '配置变更', result: '成功', source: '演示', flags: [] },
+    { time: '2026-12-12 08:55:07', actor: '李四', role: '审核员', obj: '旧版退款规则.pdf', action: '审核退回', result: '成功', source: '演示', flags: ['自审'] },
+    { time: '2026-12-12 08:40:22', actor: '系统', role: '系统', obj: '会员日活动规则.docx', action: '停滞检测', result: '成功', source: '演示', flags: [] },
+    { time: '2026-12-12 08:22:10', actor: '张三', role: '运营', obj: '常见问题汇总 v1.md', action: '上传完成', result: '成功', source: '演示', flags: ['已校正'] }
+  ];
+  S.audit = SEED_AUDIT.map(function (a) { return Object.assign({}, a); });
+
+  const CHUNK_TEXT = [
+    '第一条 适用范围\n本办法适用于本平台全部自营商品的售后退换货，包括 7 天无理由退货、质量问题退换货与错发漏发补发。第三方商家商品按商家公示政策执行。',
+    '第二条 7 天无理由退货\n消费者自签收次日起 7 个自然日内，商品完好、不影响二次销售的，可申请无理由退货。生鲜、定制、已拆封的个人护理类商品除外。',
+    '第三条 质量问题处理\n商品存在质量问题的，消费者可在签收后 15 日内申请退换货，运费由平台承担；超过 15 日的，按三包规定执行。',
+    '第四条 退款时效\n退货签收后 48 小时内完成质检，质检通过后 1–3 个工作日退回原支付渠道；跨行转账可能延长至 5 个工作日。'
+  ];
+
+  /* =========================================================
+     2. 工具
+     ========================================================= */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function ic(name, cls) {
+    return '<svg class="ic ' + (cls || '') + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+  }
+  function badge(tone, icon, text, sm) {
+    return '<span class="badge badge--' + tone + (sm ? ' badge--sm' : '') + '">' + (icon ? ic(icon, tone === 'info' ? 'pulse' : '') : '') + esc(text) + '</span>';
+  }
+  function q(id) { return document.getElementById(id); }
+  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  function go(hash) {
+    if (('#' + hash.replace(/^#/, '')) === location.hash) { render(); return; }
+    location.hash = hash.replace(/^#/, '');
+  }
+
+  function parseRoute() {
+    const raw = (location.hash || '#/kb').replace(/^#/, '');
+    const parts = raw.split('?');
+    const seg = parts[0].split('/').filter(Boolean);
+    const qs = new URLSearchParams(parts[1] || '');
+    if (seg[0] === 'connect') return { name: 'connect', q: qs };
+    if (seg[0] === 'kb' && seg[2] === 'upload') return { name: 'upload', kb: seg[1], q: qs };
+    if (seg[0] === 'kb' && seg[1]) return { name: 'kbdetail', kb: seg[1], q: qs };
+    if (seg[0] === 'kb') return { name: 'kblist', q: qs };
+    if (seg[0] === 'docs' && seg[1]) return { name: 'doc', doc: seg[1], q: qs };
+    if (seg[0] === 'review') return { name: 'review', q: qs };
+    if (seg[0] === 'audit') return { name: 'audit', q: qs };
+    return { name: 'kblist', q: qs };
+  }
+
+  function findDoc(id) { return DOCS.filter(function (d) { return d.id === id; })[0] || null; }
+  function findKb(id) { return KBS.filter(function (k) { return k.id === id; })[0] || null; }
+
+  function patchDoc(id, patch) {
+    const d = findDoc(id);
+    if (d) Object.assign(d, patch);
+    S.docPatch[id] = Object.assign({}, S.docPatch[id] || {}, patch);
+  }
+
+  function nowStr() {
+    const d = new Date();
+    function p(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function pushAudit(row) {
+    S.audit.unshift(Object.assign({ time: nowStr(), actor: ROLE_LABEL[S.role].split(' · ')[1] || '当前用户', role: { admin: '管理员', operator: '运营', reviewer: '审核员', viewer: '观察者' }[S.role], source: '演示', flags: [] }, row));
+  }
+
+  function toast(msg, tone, actionLabel, actionKey) {
+    const id = 't' + Math.random().toString(36).slice(2, 8);
+    S.toasts.push({ id: id, msg: msg, tone: tone || 'ok', actionLabel: actionLabel, actionKey: actionKey });
+    renderToasts();
+    const ttl = tone === 'error' ? 8000 : 4200;
+    setTimeout(function () {
+      S.toasts = S.toasts.filter(function (t) { return t.id !== id; });
+      renderToasts();
+    }, ttl);
+  }
+  function renderToasts() {
+    q('toasts').innerHTML = S.toasts.map(function (t) {
+      return '<div class="toast toast--' + t.tone + '">' + ic(t.tone === 'error' ? 'alert' : 'check') +
+        '<div><div>' + esc(t.msg) + '</div>' +
+        (t.actionLabel ? '<button class="btn btn--link" data-act="toast-action" data-key="' + esc(t.actionKey || '') + '">' + esc(t.actionLabel) + '</button>' : '') +
+        '</div></div>';
+    }).join('');
+  }
+
+  /* =========================================================
+     3. 状态映射
+     ========================================================= */
+  function phaseBadge(d) {
+    switch (d.phase) {
+      case 'pending': return badge('backlog', 'clock', '排队中');
+      case 'parsing': return badge('info', 'dot', '解析中 ' + (d.progress || 0) + '%');
+      case 'finalizing': return badge('info', 'dot', '收尾中');
+      case 'completed': return badge('success', 'check', '解析完成');
+      case 'failed': return badge('danger', 'x', '解析失败');
+      case 'cancelled': return badge('neutral', 'pause', '已取消');
+      case 'deleting': return badge('neutral', 'lock', '删除中');
+      case 'backlogged': return badge('backlog', 'pause', '积压（排队中）');
+      case 'stalled': return badge('warn', 'alert', '疑似卡死');
+      default: return badge('dashed', 'help', '状态未知');
+    }
+  }
+  function admissionBadge(d) {
+    const a = d.admission;
+    if (a === '待分析') return badge('info', 'dot', '待分析');
+    if (a === '解析失败') return badge('danger', 'x', '解析失败');
+    if (a === '待审核') return badge('warn', 'shield', '待审核');
+    if (a === '审核中') return badge('warn', 'shield', d.claimedBy ? '审核中（' + d.claimedBy + '）' : '审核中（本人）');
+    if (a === '已退回') return badge('warn', 'alert', '已退回');
+    if (a === '已通过待入库') return badge('success', 'check', '已通过待入库');
+    if (a === '入库中') return badge('success', 'dot', '入库中 ' + (d.progress || 0) + '%');
+    if (a === '入库失败') return badge('warn', 'alert', '入库失败');
+    if (a === '已入库') return badge('success', 'check', '已入库');
+    if (a === '已拒绝') return badge('neutral', 'lock', '已拒绝');
+    if (a === '删除中') return badge('neutral', 'lock', '删除中');
+    return badge('neutral', 'help', a || '状态未知');
+  }
+  function riskBadge(d) {
+    if (!d.risk) return badge('dashed', 'help', '风险未知');
+    const map = { high: ['danger', 'alert', '风险高'], medium: ['warn', 'alert', '风险中'], low: ['success', 'check', '风险低'] };
+    const m = map[d.risk];
+    return badge(m[0], m[1], m[2]);
+  }
+  function coverageBadge(d) {
+    if (d.coverage == null) return '';
+    const low = d.coverage < 80;
+    return badge(low ? 'warn' : 'neutral', low ? 'alert' : null, '覆盖 ' + d.coverage + '%');
+  }
+  function srcLabel(s) { return { file: '文件', url: 'URL', md: '手工 Markdown' }[s] || s; }
+
+  /* 文档详情场景：把列表行 + 演示场景合成一个 focus 对象 */
+  function buildFocus(id) {
+    const base = findDoc(id);
+    if (!base) return null;
+    const f = Object.assign({}, base);
+    if (S.claimed[f.id]) f.admission = '审核中';
+    if (S.docScene !== 'auto') {
+      if (S.docScene === 'failed') Object.assign(f, { phase: 'failed', admission: '解析失败', risk: null, chunks: 0, coverage: null, err: base.err || '解析器返回空内容。', errStage: '解析（文本抽取）', errCode: 'E_PDF_TEXT_LAYER' });
+      if (S.docScene === 'backlog') Object.assign(f, { phase: 'backlogged', admission: '待分析', risk: null, chunks: null, coverage: null, waitMin: 14 });
+      if (S.docScene === 'stalled') Object.assign(f, { phase: 'stalled', admission: '待分析', risk: null, chunks: null, coverage: null, waitMin: 26 });
+      if (S.docScene === 'zero') Object.assign(f, { phase: 'completed', admission: '待审核', risk: 'high', blockers: 1, chunks: 0, coverage: 100 });
+    }
+    return f;
+  }
+
+  /* =========================================================
+     4. 布局
+     ========================================================= */
+  const NAV = [
+    { key: 'kblist', label: '知识库', icon: 'db', routes: ['kblist', 'kbdetail', 'upload', 'doc'], roles: ['admin', 'operator', 'reviewer', 'viewer'], hash: '#/kb' },
+    { key: 'review', label: '审核工作台', icon: 'shield', routes: ['review'], roles: ['admin', 'reviewer'], hash: '#/review', badge: true },
+    { key: 'audit', label: '审计日志', icon: 'list', routes: ['audit'], roles: ['admin', 'reviewer'], hash: '#/audit' },
+    { key: 'connect', label: '连接与空间', icon: 'plug', routes: ['connect'], roles: ['admin'], hash: '#/connect' }
+  ];
+
+  function sidebar(route) {
+    const items = NAV.filter(function (n) { return n.roles.indexOf(S.role) >= 0; }).map(function (n) {
+      const active = n.routes.indexOf(route.name) >= 0;
+      const pending = reviewQueue().length;
+      return '<button class="nav-item" type="button" data-act="nav" data-hash="' + n.hash + '"' + (active ? ' aria-current="page"' : '') + '>' +
+        ic(n.icon) + '<span>' + esc(n.label) + '</span>' +
+        (n.badge && pending ? '<span class="nav-badge">' + (pending > 99 ? '99+' : pending) + '</span>' : '') +
+        '</button>';
+    }).join('');
+    return '<aside class="sidebar' + (S.sidebar ? ' open' : '') + '" id="sidebar">' +
+      '<div class="brand"><div class="brand-mark">W</div><div class="brand-txt">WeKnora 管理后台<small>知识库构建</small></div></div>' +
+      '<nav class="nav" aria-label="主导航">' + items + '</nav>' +
+      '<div class="sidebar-foot">模式：演示数据（不写入任何真实实例）<br>原型 v1.0 · 非产品界面</div>' +
+      '</aside>';
+  }
+
+  function crumb(route) {
+    const parts = [];
+    if (route.name === 'connect') parts.push(['', '连接与空间']);
+    else if (route.name === 'kblist') parts.push(['', '知识库']);
+    else if (route.name === 'kbdetail') {
+      const kb = findKb(route.kb);
+      parts.push(['#/kb', '知识库'], ['', kb ? kb.name : '知识库']);
+    } else if (route.name === 'upload') {
+      const kb = findKb(route.kb);
+      parts.push(['#/kb', '知识库'], ['#/kb/' + route.kb, kb ? kb.name : ''], ['', '上传']);
+    } else if (route.name === 'doc') {
+      const d = findDoc(route.doc);
+      parts.push(['#/kb', '知识库'], ['#/kb/kb-1', '客服知识库（隔离库）'], ['', d ? d.title : '文档']);
+    } else if (route.name === 'review') parts.push(['', '审核工作台']);
+    else if (route.name === 'audit') parts.push(['', '审计日志']);
+    return parts.map(function (p, i) {
+      const last = i === parts.length - 1;
+      const label = last ? '<b>' + esc(p[1]) + '</b>' : '<a href="' + p[0] + '" data-act="nav" data-hash="' + p[0] + '">' + esc(p[1]) + '</a>';
+      return (i ? ic('chev') : '') + label;
+    }).join('');
+  }
+
+  function topbar(route) {
+    const connMap = {
+      ok: ['ok', '已连接 · 12 个库 · 探测 0.8s'],
+      none: ['off', '未连接'],
+      down: ['down', '已断开']
+    };
+    const c = connMap[S.conn] || connMap.none;
+    return '<header class="topbar">' +
+      '<button class="btn btn--ghost btn--sm hamburger" type="button" data-act="toggle-sidebar" aria-label="打开导航">' + ic('menu') + '</button>' +
+      '<div class="crumb">' + crumb(route) + '</div>' +
+      '<div class="spacer"></div>' +
+      '<span class="mode-badge" title="演示数据：以下内容来自内置示例，不会写入任何真实实例">' + ic('dot') + '<span class="lbl">演示数据</span></span>' +
+      '<button class="conn-pill conn-pill--' + c[0] + '" type="button" data-act="nav" data-hash="#/connect" title="连接详情与诊断">' +
+      '<span class="dot"></span><span>' + esc(c[1]) + '</span></button>' +
+      '<button class="role-btn" type="button" data-act="toggle-role-menu" title="切换角色（原型演示用）">' + ic('shield') + esc(ROLE_LABEL[S.role]) + '</button>' +
+      '</header>';
+  }
+
+  function banners() {
+    let out = '';
+    if (S.conn === 'down') {
+      out += '<div class="banner banner--danger" role="alert">' + ic('alert') +
+        '<span><b>已与实例断开。</b>写操作已暂停；列表数据来自缓存，可能不是最新。</span>' +
+        '<span class="spacer"></span>' +
+        '<button class="btn btn--secondary btn--sm" data-act="reconnect">重新连接</button>' +
+        '<button class="btn btn--ghost btn--sm" data-act="nav" data-hash="#/connect">查看诊断</button></div>';
+    }
+    if (S.conn === 'none') {
+      out += '<div class="banner banner--warn" role="status">' + ic('alert') +
+        '<span>尚未配置连接：先连接一个 WeKnora 实例，才能查看知识库与文档。</span>' +
+        '<span class="spacer"></span><button class="btn btn--secondary btn--sm" data-act="nav" data-hash="#/connect">去连接</button></div>';
+    }
+    if (S.target === 'missing') {
+      out += '<div class="banner banner--warn" role="status">' + ic('alert') +
+        '<span>演示：当前隔离库<b>未配置入库目标</b>——审核通过后无法入库，请管理员在「知识库设置」中配置。</span>' +
+        '<span class="spacer"></span><button class="btn btn--secondary btn--sm" data-act="nav" data-hash="#/kb/kb-1?tab=settings">查看设置</button></div>';
+    }
+    return out;
+  }
+
+  /* =========================================================
+     5. 页面：连接（P02）
+     ========================================================= */
+  const DIAG_STEPS = [
+    { name: '地址语法', ok: '协议与主机格式正确（http://10.20.30.40:8080）' },
+    { name: 'DNS / 建连', ok: '已解析并建立连接（耗时 12 ms）' },
+    { name: 'TLS 证书', ok: '已跳过（当前为 http）' },
+    { name: 'HTTP 可达', ok: 'GET / 返回 200（耗时 42 ms）' },
+    { name: '鉴权 GET /knowledge-bases', ok: '200 · API Key 有效' },
+    { name: '权限范围', ok: '该 Key 可读 12 个知识库' },
+    { name: '能力探测', ok: 'move / move-targets / spans / chunks.update 均可用' }
+  ];
+  const DIAG_FAIL = {
+    '401': { at: 4, code: '401', msg: 'API Key 无效或已失效。', advice: '请到 WeKnora 空间设置中重新获取 Key 后粘贴（这不是网络问题）。' },
+    timeout: { at: 3, code: 'ETIMEDOUT', msg: '实例 10 秒内无响应。', advice: '确认服务已启动（默认 8080 端口），或检查内网连通与防火墙。' }
+  };
+
+  function diagRows() {
+    const d = S.diag;
+    const fail = DIAG_FAIL[S.testResult] || DIAG_FAIL['401'];
+    return DIAG_STEPS.map(function (s, i) {
+      let st = 'idle', text = '未测试', advice = '';
+      if (d.state === 'idle') { st = 'idle'; text = '未测试'; }
+      else if (d.state === 'running') {
+        if (i < d.step) { st = (S.testResult !== 'ok' && i >= fail.at) ? 'skip' : 'ok'; text = st === 'ok' ? '通过' : '跳过'; }
+        else if (i === d.step) { st = 'running'; text = '检测中…'; }
+        else { st = 'idle'; text = '等待'; }
+      } else {
+        if (S.testResult === 'ok') { st = 'ok'; text = '通过'; }
+        else if (i < fail.at) { st = 'ok'; text = '通过'; }
+        else if (i === fail.at) { st = 'fail'; text = '失败 · ' + fail.code; advice = fail.msg + fail.advice; }
+        else { st = 'skip'; text = '跳过'; }
+      }
+      const icon = st === 'ok' ? ic('check') : st === 'fail' ? ic('x') : st === 'running' ? ic('dot', 'pulse') : st === 'skip' ? ic('pause') : ic('clock');
+      const cls = st === 'ok' ? 'ok' : st === 'fail' ? 'fail' : st === 'running' ? 'run' : 'wait';
+      const line = st === 'ok' ? s.ok : st === 'idle' ? '尚未测试' : st === 'skip' ? '因上游步骤失败已跳过' : st === 'running' ? '正在检测…' : fail.msg;
+      return '<li class="tl-item tl-item--' + cls + '" data-step="' + i + '">' +
+        '<span class="tl-dot"></span>' +
+        '<div><div class="tl-name">' + (i + 1) + '. ' + esc(s.name) + '</div>' +
+        '<div class="tl-desc">' + esc(line) + (advice ? '<br><b style="color:var(--c-danger)">下一步：' + esc(advice) + '</b>' : '') + '</div></div>' +
+        '<span class="tl-time" style="color:' + (st === 'fail' ? 'var(--c-danger)' : 'var(--c-text-3)') + '">' + icon + ' ' + esc(text) + '</span>' +
+        '</li>';
+    }).join('');
+  }
+
+  function pageConnect() {
+    if (S.role !== 'admin') {
+      return '<div class="content">' + guardBlock('连接与空间需要管理员角色', '你当前是' + ROLE_LABEL[S.role].split(' · ')[0] + '，不能查看或修改实例地址、API Key 与模式。') + '</div>';
+    }
+    const d = S.diag;
+    const running = d.state === 'running';
+    const done = d.state === 'done';
+    const canEnter = done && S.testResult === 'ok';
+    const btnLabel = canEnter ? '进入知识库' : '测试连接';
+    return '<div class="content">' +
+      '<div class="page-head"><div><h1>连接 WeKnora</h1>' +
+      '<p class="sub">需要两样东西：<b>实例地址</b>、<b>API Key</b>。连接成功后这里会显示实例能力，能力缺失的按钮会被禁用并说明原因。</p></div></div>' +
+
+      '<div class="upload-grid conn-grid">' +
+      '<section class="card">' +
+      '<div class="card-h"><h2>连接信息</h2></div>' +
+      '<div class="field"><label for="f-address">实例地址<span class="req">*</span></label>' +
+      '<input class="inp" id="f-address" data-bind="address" value="' + esc(S.form.address) + '" placeholder="http://192.168.1.10:8080">' +
+      '<div class="help">含协议，不含 <span class="mono">/api/v1</span>（系统会自动追加；已填写则不会重复叠加）。</div>' +
+      '<div class="err" id="addressErr" hidden>' + ic('alert') + '<span>请填写形如 <span class="mono">http://host:8080</span> 的地址（必须包含 http:// 或 https://）。</span></div></div>' +
+
+      '<div class="field"><label for="f-key">API Key<span class="req">*</span></label>' +
+      '<div class="inp-group"><input class="inp" id="f-key" type="password" data-bind="key" value="' + esc(S.form.key) + '" placeholder="粘贴空间 API Key">' +
+      '<button class="btn btn--secondary" type="button" data-act="toggle-key" id="keyToggle">显示</button></div>' +
+      '<div class="help">仅保存在本机；保存后页面只回显后 4 位（<span class="mono">••••••••a1b2</span>），不提供"查看明文"。</div></div>' +
+
+      '<div class="field"><label for="f-tenant">空间标识（条件字段）</label>' +
+      '<input class="inp" id="f-tenant" data-bind="tenant" value="' + esc(S.form.tenant) + '" placeholder="X-Tenant-ID，仅平台级 Key 需要">' +
+      '<div class="help">仅当诊断第 5 步提示"平台级 Key 需空间标识"时出现。</div></div>' +
+
+      '<details class="detail-fold" style="margin:4px 0 16px"><summary>高级（超时、不安全 TLS）</summary>' +
+      '<div class="mt12"><div class="field"><label for="f-timeout">连接超时（秒）</label>' +
+      '<input class="inp" id="f-timeout" value="10" readonly></div>' +
+      '<label class="check"><input type="checkbox" id="insecure"><span>允许不安全 TLS 连接（默认关闭；开启后顶栏与本页常驻风险提示）</span></label></div></details>' +
+
+      '<div class="field"><label>模式</label>' +
+      '<div class="seg" role="group"><button type="button" aria-pressed="false" data-act="mode-real">真实实例</button>' +
+      '<button type="button" aria-pressed="true" data-act="mode-mock">演示数据</button></div>' +
+      '<div class="help">演示数据不会写入任何真实实例；切换模式需二次确认，并清空页面缓存。</div></div>' +
+
+      '<div class="row mt16">' +
+      (canEnter
+        ? '<button class="btn btn--primary" type="button" data-act="nav" data-hash="#/kb">进入知识库' + ic('chev') + '</button>' +
+          '<button class="btn btn--secondary ' + (running ? 'is-loading' : '') + '" type="button" data-act="test-conn">重新测试</button>'
+        : '<button class="btn btn--primary ' + (running ? 'is-loading' : '') + '" type="button" data-act="test-conn" ' + (running ? 'aria-busy="true"' : '') + '>' + btnLabel + '</button>') +
+      '</div>' +
+      '</section>' +
+
+      '<section class="card">' +
+      '<div class="card-h"><h2>连接诊断</h2><div class="right tiny">7 步逐项探测</div></div>' +
+      (done && S.testResult !== 'ok'
+        ? '<div class="banner banner--danger" style="border-radius:8px;border:1px solid #F3C9C4;margin-bottom:12px;padding:8px 10px;position:static">' + ic('alert') +
+          '<span>连接失败：' + esc(DIAG_FAIL[S.testResult].msg) + '已填内容已保留，修正后可直接重试。</span></div>'
+        : '') +
+      '<ol class="timeline" id="diagList">' + diagRows() + '</ol>' +
+      '<div class="hr"></div>' +
+      '<div class="card-h"><h3 style="font-size:14px">能力矩阵</h3><div class="right tiny">' + (done ? '探测于 ' + nowStr() : '未探测') + '</div></div>' +
+      '<div class="tiny" style="margin:-4px 0 8px">能力缺失时相关按钮会禁用并说明原因，而不是报"未知错误"。</div>' +
+      ['move 入库', 'move-targets 入库目标', 'spans 阶段树', 'chunks.update 分块编辑'].map(function (cap, i) {
+        const ok = done ? i !== 3 : false;
+        return '<div class="rail-item"><span class="k">' + esc(cap) + '</span>' +
+          (done ? (ok ? badge('success', 'check', '可用', true) : badge('warn', 'alert', '不可用 · 影响分块编辑', true))
+            : badge('dashed', 'help', '未探测', true)) + '</div>';
+      }).join('') +
+      '</section>' +
+      '</div>' +
+      '<p class="tiny mt16">原型提示：用右下角"原型演示工具"可切换诊断结果为「401 / 超时」，观察行内建议与保留已填内容的行为。</p>' +
+      '</div>';
+  }
+
+  /* =========================================================
+     6. 页面：知识库列表（P03）
+     ========================================================= */
+  function pageKbList() {
+    const head = '<div class="content">' +
+      '<div class="page-head"><div><h1>知识库</h1>' +
+      '<p class="sub">选对库：未配置入库目标的库会在卡片上直接预警，避免走到第 7 步"确认入库"才发现无法入库。</p></div>' +
+      '<div class="right">' +
+      '<input class="inp" id="kbSearch" placeholder="搜索库名或描述" style="width:220px" aria-label="搜索知识库">' +
+      '<div class="seg"><button type="button" aria-pressed="true">卡片</button><button type="button" aria-pressed="false">表格</button></div>' +
+      (S.role === 'admin'
+        ? '<button class="btn btn--primary" type="button" data-act="open-create-kb">' + ic('plus') + '新建知识库</button>'
+        : '<button class="btn" type="button" disabled title="仅管理员可创建知识库">新建知识库</button>') +
+      '</div></div>';
+
+    let body = '';
+    if (S.conn === 'none') {
+      body = stateBlock('plug', '先连接一个 WeKnora 实例', '你需要两样东西：实例地址、API Key。连上之后这里会列出该空间的知识库。',
+        [{ label: '去连接', act: 'nav', hash: '#/connect', primary: true }]);
+    } else if (S.data === 'forbidden') {
+      body = errorBlock('无权访问该空间的知识库', 'API Key 有效，但它的空间范围不包含这些知识库——这不是"没有知识库"。请联系管理员确认 Key 的空间范围。',
+        [{ label: '联系管理员（原型无操作）', act: 'noop' }, { label: '重新检测连接', act: 'nav', hash: '#/connect', primary: true }], '403 FEATURE_FORBIDDEN');
+    } else if (S.data === 'error') {
+      body = errorBlock('知识库列表加载失败', '实例返回 5xx，列表当前不可用；已缓存的库信息仍可查看。',
+        [{ label: '重试', act: 'retry-data', primary: true }], '500 UPSTREAM_ERROR');
+    } else if (S.data === 'loading') {
+      body = '<div class="kb-grid">' + Array(6).fill('<div class="sk sk-card"></div>').join('') + '</div>';
+    } else if (S.data === 'empty') {
+      body = stateBlock('db', '该空间还没有知识库', '可以先新建一个"隔离库"用来提交待审核资料，再在设置里配置对应的正式库。',
+        [{ label: '新建知识库', act: 'open-create-kb', primary: true }]);
+    } else {
+      body = '<div class="kb-grid" id="kbGrid">' + KBS.map(kbCard).join('') + '</div>' +
+        '<div class="state" id="kbNoResult" hidden>' + ic('search') + '<h3>没有匹配的知识库</h3>' +
+        '<p>换个关键词试试；这也可能是权限范围问题——当前 Key 可读 12 个库中的 4 个。</p></div>';
+    }
+    return head + body + '</div>';
+  }
+
+  function kbCard(k) {
+    const unsupported = k.type !== 'document';
+    const targetBadge = k.target
+      ? badge('success', 'check', '入库目标：' + k.target, true)
+      : badge('warn', 'alert', '未配置入库目标', true);
+    return '<article class="kb-card" data-name="' + esc(k.name + ' ' + k.desc) + '">' +
+      '<h3>' + ic('db') + esc(k.name) + (k.target ? '' : '') + '</h3>' +
+      '<p class="kb-desc">' + esc(k.desc) + '</p>' +
+      '<div class="kb-metrics"><span><b>' + k.docs + '</b> 文档</span><span>·</span>' +
+      '<span>待审核 <b class="' + (k.pending ? 'hot' : '') + '">' + k.pending + '</b></span>' +
+      (unsupported ? '<span>·</span><span>' + badge('neutral', 'lock', '不支持构建', true) + '</span>' : '') + '</div>' +
+      '<div class="kb-meta">' + esc(k.model) + ' · ' + esc(k.owner) + ' · 更新于 ' + esc(k.updated) + '</div>' +
+      (k.target ? '' : '<div class="target-bar" data-act="nav" data-hash="#/kb/' + k.id + '?tab=settings">' + ic('alert') +
+        '<span>未配置入库目标 → 无法入库</span>' + ic('chev') + '</div>') +
+      '<div class="kb-card-foot">' + targetBadge +
+      '<button class="btn btn--secondary btn--sm" type="button" data-act="enter-kb" data-kb="' + k.id + '">进入' + ic('chev') + '</button></div>' +
+      '</article>';
+  }
+
+  /* =========================================================
+     7. 页面：知识库详情（P04）
+     ========================================================= */
+  function pageKbDetail(route) {
+    const kb = findKb(route.kb) || KBS[0];
+    const tab = route.q.get('tab') || 'docs';
+    const ctx = '<div class="ctxbar">' + ic('db') + '<b>' + esc(kb.name) + '</b>' +
+      badge('neutral', 'lock', '隔离库', true) +
+      (kb.target ? badge('success', 'check', '入库目标：' + kb.target, true) : badge('warn', 'alert', '未配置入库目标', true)) +
+      '<span class="right"><span class="tiny">embedding：' + esc(kb.model) + ' · ' + kb.docs + ' 篇文档</span>' +
+      (S.role === 'admin' ? '<button class="btn btn--ghost btn--sm" data-act="nav" data-hash="#/kb/' + kb.id + '?tab=settings">库设置</button>' : '') +
+      '</span></div>';
+
+    const tabs = '<nav class="tabs" role="tablist">' +
+      '<button class="tab" role="tab" aria-selected="' + (tab === 'docs') + '" data-act="kb-tab" data-tab="docs">文档</button>' +
+      '<button class="tab" role="tab" aria-selected="' + (tab === 'settings') + '" data-act="kb-tab" data-tab="settings">设置</button>' +
+      '</nav>';
+
+    let body;
+    if (tab === 'settings') body = kbSettings(kb);
+    else body = kbDocs(kb);
+
+    return ctx + '<div class="content" style="padding-top:16px">' + tabs + '<div class="mt16">' + body + '</div></div>';
+  }
+
+  function kbSettings(kb) {
+    if (S.role !== 'admin') return guardBlock('库设置需要管理员角色', '当前角色只能查看文档列表。');
+    return '<section class="card" style="max-width:720px">' +
+      '<div class="card-h"><h2>知识库设置</h2><div class="right tiny">仅管理员可见</div></div>' +
+      '<div class="field"><label>库名</label><input class="inp" value="' + esc(kb.name) + '" readonly></div>' +
+      '<div class="field"><label>库型</label><input class="inp" value="' + esc(kb.type) + '（document / faq / wiki）" readonly>' +
+      '<div class="help">只有 document 型库支持在本后台构建；faq / wiki 型仅可查看。</div></div>' +
+      '<div class="field"><label>embedding 模型</label><input class="inp" value="' + esc(kb.model) + '" readonly>' +
+      '<div class="help">有文档后不可更改；隔离库与正式库必须使用同一模型才能入库。</div></div>' +
+      '<div class="hr"></div>' +
+      '<div class="field"><label for="f-target">入库目标（正式库）</label>' +
+      '<select class="sel" id="f-target"><option' + (S.target === 'ok' ? ' selected' : '') + '>正式库 · 客服（同类型、同 embedding）</option>' +
+      '<option disabled>正式库 · 产品 — 不可用：embedding 不一致（bge-m3 vs text-embedding-3）</option>' +
+      '<option disabled>临时库 temp-01 — 不可用：临时库不可作为目标</option>' +
+      '<option' + (S.target === 'missing' ? ' selected' : '') + '>（未配置）</option></select>' +
+      '<div class="help">下拉只列出 <span class="mono">move-targets</span> 返回的合法目标，并标注不可用原因。</div></div>' +
+      '<div class="field"><label>默认入库方式</label>' +
+      '<div class="seg"><button type="button" aria-pressed="true">复用向量</button><button type="button" aria-pressed="false">目标库重新解析</button></div>' +
+      '<div class="help">重新解析会在目标库重建向量，耗时更长但更稳。</div></div>' +
+      '<label class="check"><input type="checkbox"><span>审核通过后自动排队入库（默认关闭；开启后通过即入库，不再二次确认）</span></label>' +
+      '<div class="row mt16"><button class="btn btn--primary" type="button" data-act="save-settings">保存设置</button></div>' +
+      '</section>';
+  }
+
+  function kbDocs(kb) {
+    const docs = DOCS.filter(function (d) { return d.kbId === kb.id; });
+    const filtered = S.kbFilter === 'all' ? docs : docs.filter(function (d) {
+      if (S.kbFilter === 'pending') return d.admission === '待审核' || d.admission === '审核中';
+      if (S.kbFilter === 'failed') return d.phase === 'failed' || d.admission === '解析失败';
+      if (S.kbFilter === 'stall') return d.phase === 'backlogged' || d.phase === 'stalled';
+      if (S.kbFilter === 'approved') return d.admission === '已通过待入库' || d.admission === '入库中' || d.admission === '入库失败';
+      return true;
+    });
+    const canUpload = kb.type === 'document' && S.role !== 'viewer';
+
+    const toolbar = '<div class="row wrap" style="margin-bottom:12px">' +
+      (canUpload
+        ? '<button class="btn btn--primary" type="button" data-act="go-upload" data-kb="' + kb.id + '"' + (S.conn !== 'ok' ? ' disabled title="未连接实例，无法上传"' : '') + '>' + ic('upload') + '上传文档</button>'
+        : '<button class="btn" type="button" disabled title="' + (kb.type !== 'document' ? '该库型不支持在本后台构建' : '只读角色不能上传') + '">上传文档</button>') +
+      (S.conn !== 'ok' ? '<span class="tiny" style="color:var(--c-warning)">' + ic('alert') + ' 未连接实例，上传已禁用 —— <button class="btn btn--link" data-act="nav" data-hash="#/connect">去连接</button></span>' : '') +
+      '<div class="spacer"></div>' +
+      '<div class="seg" role="group" aria-label="按准入状态筛选">' +
+      [['all', '全部'], ['pending', '待审核'], ['failed', '解析失败'], ['stall', '停滞'], ['approved', '待入库']].map(function (f) {
+        return '<button type="button" aria-pressed="' + (S.kbFilter === f[0]) + '" data-act="kb-filter" data-v="' + f[0] + '">' + f[1] + '</button>';
+      }).join('') + '</div></div>';
+
+    let inner;
+    if (S.data === 'loading') {
+      inner = '<div class="tbl-wrap">' + Array(8).fill('<div class="sk sk-row"></div>').join('') + '</div>';
+    } else if (S.data === 'error') {
+      inner = errorBlock('文档列表加载失败', '实例返回 5xx；页面其它区域仍可使用。', [{ label: '重试', act: 'retry-data', primary: true }], '500 UPSTREAM_ERROR');
+    } else if (S.data === 'forbidden') {
+      inner = errorBlock('无权访问这个知识库', 'Key 有效，但空间范围不含该库。请联系管理员，或换一个有权限的库。',
+        [{ label: '返回库列表', act: 'nav', hash: '#/kb', primary: true }], '403 KB_FORBIDDEN');
+    } else if (S.data === 'empty' || docs.length === 0) {
+      inner = stateBlock('doc', '这个库还是空的', '上传第一份资料后，它的解析进度与审核状态会出现在这里。',
+        [{ label: '上传文档', act: 'go-upload', kb: kb.id, primary: true }]);
+    } else if (filtered.length === 0) {
+      inner = stateBlock('search', '没有符合筛选条件的文档', '当前筛选：' + ({ pending: '待审核', failed: '解析失败', stall: '停滞', approved: '待入库' }[S.kbFilter] || '全部') + '。清除筛选可看到全部 ' + docs.length + ' 篇。',
+        [{ label: '清除筛选', act: 'kb-filter', v: 'all', primary: true }]);
+    } else {
+      inner = '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+        '<th>标题</th><th>阶段（接入）</th><th>准入（审核）</th><th>风险</th><th class="col-hide">上传人</th><th class="col-hide">耗时</th><th>操作</th>' +
+        '</tr></thead><tbody>' + filtered.map(docRow).join('') + '</tbody></table>' +
+        '<div class="tbl-foot"><span>共 ' + filtered.length + ' 条 · 排序：最近更新优先</span>' +
+        '<span class="pager"><button aria-current="true">1</button><button>2</button><button>3</button></span></div></div>';
+    }
+    return toolbar + inner;
+  }
+
+  function docRow(d) {
+    const rowCls = d.phase === 'failed' ? 'row-alert' : (d.phase === 'stalled') ? 'row-warn' : (d.phase === 'backlogged' || d.phase === 'parsing') ? 'row-info' : '';
+    const dim = d.phase === 'deleting' ? ' row-dim' : '';
+    let phaseText = phaseBadge(d);
+    if (d.phase === 'backlogged') phaseText += '<div class="cell-sub">已等待 ' + (d.waitMin || 14) + ' 分钟</div>';
+    if (d.phase === 'stalled') phaseText += '<div class="cell-sub">已静默 ' + (d.waitMin || 26) + ' 分钟</div>';
+    if (d.phase === 'parsing') phaseText += '<div class="bar mt8" style="max-width:90px"><i style="width:' + (d.progress || 0) + '%"></i></div>';
+
+    let action = '';
+    if (S.role === 'viewer') action = '<span class="tiny">只读</span>';
+    else if (d.phase === 'failed' || d.admission === '解析失败') action = '<button class="btn btn--secondary btn--sm" data-act="open-doc" data-doc="' + d.id + '">' + ic('refresh') + '重新解析</button>';
+    else if (d.phase === 'stalled' || d.phase === 'backlogged') action = '<button class="btn btn--secondary btn--sm" data-act="open-doc" data-doc="' + d.id + '">诊断</button>';
+    else if (d.phase === 'parsing' || d.phase === 'pending' || d.phase === 'finalizing') action = '<button class="btn btn--secondary btn--sm" data-act="cancel-parse" data-doc="' + d.id + '">取消</button>';
+    else if (d.admission === '待审核') action = '<button class="btn btn--secondary btn--sm" data-act="open-doc" data-doc="' + d.id + '">去审核</button>';
+    else if (d.admission === '已通过待入库') action = '<button class="btn btn--secondary btn--sm" data-act="open-doc" data-doc="' + d.id + '">确认入库</button>';
+    else if (d.admission === '入库中') action = '<button class="btn btn--secondary btn--sm" data-act="open-doc" data-doc="' + d.id + '">查看进度</button>';
+    else if (d.admission === '已退回') action = '<button class="btn btn--secondary btn--sm" data-act="open-doc" data-doc="' + d.id + '">重新提交</button>';
+    else if (d.admission === '已入库' || d.admission === '已拒绝') action = '<span class="tiny">只读</span>';
+    else action = '<button class="btn btn--ghost btn--sm" data-act="open-doc" data-doc="' + d.id + '">查看</button>';
+
+    return '<tr class="' + rowCls + dim + '">' +
+      '<td data-label="标题"><button class="link-strong" data-act="open-doc" data-doc="' + d.id + '">' + esc(d.title) + '</button>' +
+      '<div class="cell-sub">' + srcLabel(d.source) + ' · ' + esc(d.size) + '</div></td>' +
+      '<td data-label="阶段（接入）">' + phaseText + '</td>' +
+      '<td data-label="准入（审核）">' + admissionBadge(d) + '</td>' +
+      '<td data-label="风险">' + (d.risk ? riskBadge(d) : '<span class="tiny">—</span>') + '</td>' +
+      '<td data-label="上传人" class="col-hide">' + esc(d.uploader) + '</td>' +
+      '<td data-label="耗时" class="col-hide">' + esc(d.dur || '—') + '</td>' +
+      '<td data-label="操作">' + action + '</td></tr>';
+  }
+
+  /* =========================================================
+     8. 页面：上传向导（P05）
+     ========================================================= */
+  function pageUpload(route) {
+    const kb = findKb(route.kb) || KBS[0];
+    if (S.role === 'viewer') return '<div class="content">' + guardBlock('当前角色不能上传文档', '只读观察者可以查看进度与审核结果，但不能提交资料。') + '</div>';
+    if (S.conn !== 'ok') {
+      return '<div class="content">' + stateBlock('plug', '未连接实例，无法上传', '上传入口已禁用：先连接 WeKnora，再回到这里提交资料。这不是"上传失败"。',
+        [{ label: '去连接', act: 'nav', hash: '#/connect', primary: true }]) + '</div>';
+    }
+    const head = '<div class="page-head"><div><h1>上传文档</h1>' +
+      '<p class="sub">目标库：<b>' + esc(kb.name) + '</b>（隔离库）· 上限 ≤ 50 MB · 支持 pdf / docx / md / txt（上限与格式由配置决定）</p></div>' +
+      '<div class="right"><button class="btn btn--secondary" type="button" data-act="nav" data-hash="#/kb/' + kb.id + '">返回文档列表</button></div></div>';
+
+    const tabs = '<nav class="tabs" role="tablist">' +
+      [['file', '文件'], ['url', 'URL'], ['md', '手工 Markdown']].map(function (t) {
+        return '<button class="tab" role="tab" aria-selected="' + (S.upTab === t[0]) + '" data-act="up-tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') + '</nav>';
+
+    let form = '';
+    if (S.upTab === 'file') {
+      const pending = S.queue.filter(function (x) { return x.tab === 'file'; }).length;
+      form = '<div class="dropzone" data-act="pick-files">' + ic('upload') +
+        '<div style="font-weight:600">把文件拖到这里，或点击选择</div>' +
+        '<div class="tiny">每份文件独立解析、独立成败；重复文件会提示"已存在"并可跳转，不会静默跳过。</div>' +
+        '<button class="btn btn--secondary mt8" type="button" data-act="pick-files">选择文件</button></div>' +
+        '<p class="tiny mt8">原型提示：点击后会自动加入 4 个演示文件（含 1 个重复、1 个结果未知）与 1 个超限文件，用于演示预检与逐条状态。</p>';
+    } else if (S.upTab === 'url') {
+      form = '<div class="field"><label for="f-url">页面 URL<span class="req">*</span></label>' +
+        '<input class="inp" id="f-url" data-bind="url" value="' + esc(S.form.url) + '" placeholder="https://example.internal/policy/refund">' +
+        '<div class="help">仅支持 http(s)；同一库内相同 URL 会先本地提示，提交后若远端判定重复会显示"已存在"。</div></div>' +
+        '<div class="field"><label for="f-urlTitle">标题（可选）</label>' +
+        '<input class="inp" id="f-urlTitle" data-bind="urlTitle" value="' + esc(S.form.urlTitle) + '" placeholder="留空则使用远端抓取到的标题"></div>' +
+        '<button class="btn btn--primary" type="button" data-act="add-url">加入上传队列</button>';
+    } else {
+      form = '<div class="field"><label for="f-mdTitle">标题<span class="req">*</span></label>' +
+        '<input class="inp" id="f-mdTitle" data-bind="mdTitle" value="' + esc(S.form.mdTitle) + '" placeholder="例如：退款时效补充说明"></div>' +
+        '<div class="field"><label for="f-mdBody">正文（Markdown）<span class="req">*</span></label>' +
+        (S.form.mdStatus === 'draft' ? '<div class="banner banner--info" style="position:static;border-radius:6px;margin-bottom:8px;padding:8px 10px">' + ic('alert') + '<span>草稿不参与检索：需要发布后才会进入解析。</span></div>' : '') +
+        '<textarea class="ta" id="f-mdBody" data-bind="mdBody" data-counter="mdCount" style="min-height:180px" placeholder="粘贴 Markdown 正文…">' + esc(S.form.mdBody) + '</textarea>' +
+        '<div class="counter" id="mdCount">' + S.form.mdBody.length + ' / 200000</div></div>' +
+        '<div class="field"><label>提交状态</label><div class="seg" role="group">' +
+        '<button type="button" aria-pressed="' + (S.form.mdStatus === 'publish') + '" data-act="md-status" data-v="publish">发布（进入解析）</button>' +
+        '<button type="button" aria-pressed="' + (S.form.mdStatus === 'draft') + '" data-act="md-status" data-v="draft">草稿</button>' +
+        '</div><div class="help">远端默认是 <span class="mono">draft</span>（不参与检索），因此本页默认选"发布"，并在草稿时给出常驻提示。</div></div>' +
+        '<button class="btn btn--primary" type="button" data-act="add-md">加入上传队列</button>';
+    }
+
+    const queued = S.queue.filter(function (x) { return x.status === 'queued'; }).length;
+    const finished = S.queue.length > 0 && queued === 0 && !S.queue.some(function (x) { return x.status === 'uploading'; });
+
+    const mainCard = '<section class="card">' + tabs + '<div class="mt16">' + form + '</div>' +
+      '<div class="hr"></div>' +
+      '<div class="row wrap"><button class="btn btn--primary" type="button" data-act="start-upload"' + (queued ? '' : ' disabled title="队列里没有待上传的条目"') + '>' + ic('upload') + '开始上传' + (queued ? '（' + queued + '）' : '') + '</button>' +
+      '<span class="tiny">并发 2；每条独立重试；离开本页会中断未完成项（不会假装在后台继续）。</span></div>' +
+      '</section>';
+
+    const sideCard = '<section class="card" id="queueCard">' + queueInner() + '</section>';
+
+    return '<div class="content">' + head + '<div class="upload-grid">' + mainCard + sideCard + '</div>' +
+      '<div class="fixed-action" data-only-mobile="1"><button class="btn btn--primary" type="button" data-act="start-upload"' + (queued ? '' : ' disabled') + '>' + ic('upload') + '开始上传' + (queued ? '（' + queued + '）' : '') + '</button></div>' +
+      '</div>';
+  }
+
+  function queueInner() {
+    if (S.queue.length === 0) {
+      return '<div class="card-h"><h3>上传队列</h3></div>' +
+        stateBlock('list', '还没有待上传的条目', '选择文件、填写 URL 或写一段 Markdown 后，它们会出现在这个队列里；每条都有自己的状态与重试。', []);
+    }
+    const counts = { done: 0, dup: 0, error: 0, unknown: 0, queued: 0, uploading: 0, blocked: 0 };
+    S.queue.forEach(function (x) { counts[x.status] = (counts[x.status] || 0) + 1; });
+    const finished = counts.queued === 0 && counts.uploading === 0;
+    const summary = finished
+      ? '<div class="summary">' + ic('check') + '<span><b>成功 ' + (counts.done) + ' / 重复 ' + counts.dup + ' / 失败 ' + (counts.error + counts.unknown) + '</b></span>' +
+        '<span class="spacer" style="flex:1"></span>' +
+        '<button class="btn btn--secondary btn--sm" type="button" data-act="retry-failed"' + ((counts.error + counts.unknown) ? '' : ' disabled') + '>仅重试失败项</button>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-act="nav" data-hash="#/kb/kb-1">查看文档列表</button></div>'
+      : '<div class="summary">' + ic('dot', 'pulse') + '<span>进行中：' + (counts.queued + counts.uploading) + ' 项待处理</span></div>';
+
+    return '<div class="card-h"><h3>上传队列</h3><div class="right tiny">' + S.queue.length + ' 条</div></div>' +
+      summary + '<div class="q-list">' + S.queue.map(queueItem).join('') + '</div>';
+  }
+
+  function queueItem(x) {
+    let st = '', cls = '';
+    if (x.status === 'queued') st = '<span class="badge badge--backlog badge--sm">' + ic('clock') + '待上传</span>';
+    if (x.status === 'uploading') { st = '<span class="badge badge--info badge--sm">' + ic('dot') + '上传中</span><span class="bar" style="flex:1"><i style="width:' + x.progress + '%"></i></span><span class="prog-num">' + x.progress + '%</span>'; }
+    if (x.status === 'done') { st = '<span class="badge badge--success badge--sm">' + ic('check') + '已提交 → 解析中</span>'; cls = ''; }
+    if (x.status === 'dup') { st = '<span class="badge badge--warn badge--sm">' + ic('alert') + '已存在（409）</span>'; cls = 'q-item--warn'; }
+    if (x.status === 'unknown') { st = '<span class="badge badge--warn badge--sm">' + ic('alert') + '提交结果未知</span>'; cls = 'q-item--warn'; }
+    if (x.status === 'error') { st = '<span class="badge badge--danger badge--sm">' + ic('x') + '上传失败</span>'; cls = 'q-item--error'; }
+    if (x.status === 'blocked') { st = '<span class="badge badge--danger badge--sm">' + ic('x') + '预检未通过</span>'; cls = 'q-item--error'; }
+
+    let acts = '';
+    if (x.status === 'dup') acts = '<button class="btn btn--link" data-act="jump-dup" data-id="' + x.id + '">跳转已有文档</button>';
+    if (x.status === 'unknown') acts = '<button class="btn btn--link" data-act="reconcile" data-id="' + x.id + '">立即核对</button><button class="btn btn--link" data-act="retry-item" data-id="' + x.id + '">重试</button>';
+    if (x.status === 'error') acts = '<button class="btn btn--link" data-act="retry-item" data-id="' + x.id + '">重试</button>';
+    if (x.status === 'blocked' || x.status === 'queued') acts = '<button class="btn btn--link" data-act="drop-item" data-id="' + x.id + '">移除</button>';
+
+    return '<div class="q-item ' + cls + '" data-q="' + x.id + '">' +
+      '<div class="q-name" title="' + esc(x.name) + '">' + esc(x.name) + '</div>' +
+      '<div class="q-meta">' + esc(x.size) + ' · ' + ({ file: '文件', url: 'URL', md: '手工 Markdown' }[x.tab]) + '</div>' +
+      '<div class="q-status">' + st + '</div>' +
+      (x.note ? '<div class="tiny mt8" style="color:' + (x.status === 'blocked' || x.status === 'error' ? 'var(--c-danger)' : 'var(--c-text-2)') + '">' + esc(x.note) + '</div>' : '') +
+      (acts ? '<div class="mt8">' + acts + '</div>' : '') +
+      '</div>';
+  }
+
+  /* =========================================================
+     9. 页面：文档详情（P06）
+     ========================================================= */
+  function pageDoc(route) {
+    const f = buildFocus(route.doc);
+    if (!f) {
+      return '<div class="content">' + errorBlock('该文档不存在（可能已被删除）', '刷新列表或返回知识库查看现有文档。',
+        [{ label: '返回库列表', act: 'nav', hash: '#/kb/kb-1', primary: true }], '404 NOT_FOUND') + '</div>';
+    }
+    const tab = route.q.get('tab') || 'overview';
+    S.docTab = tab;
+
+    if (f.phase === 'deleting') {
+      return '<div class="content">' + stateBlock('lock', '文档正在删除中', '删除完成后会自动从列表消失；期间所有写操作已禁用。',
+        [{ label: '返回库列表', act: 'nav', hash: '#/kb/kb-1', primary: true }]) + '</div>';
+    }
+
+    const tabsDef = [['overview', '总览'], ['chunks', '分块'], ['analysis', '分析']];
+    if (S.role === 'reviewer' || S.role === 'admin') tabsDef.push(['review', '审核']);
+    tabsDef.push(['audit', '审计']);
+
+    const head = '<div class="doc-head">' +
+      '<div class="doc-title-row">' +
+      (S.titleEditing
+        ? '<input class="inp" id="titleInput" value="' + esc(f.title) + '" style="max-width:520px">' +
+          '<button class="btn btn--primary btn--sm" data-act="save-title" data-doc="' + f.id + '">保存</button>' +
+          '<button class="btn btn--ghost btn--sm" data-act="cancel-title">取消</button>'
+        : '<h1>' + esc(f.title) + '</h1>' +
+          (S.role === 'viewer' ? '' : '<button class="btn btn--ghost btn--sm" data-act="title-edit" aria-label="编辑标题">' + ic('pencil') + '</button>')) +
+      '<div class="spacer"></div>' + mainActionHtml(f) + '</div>' +
+      '<div class="doc-meta"><span>' + srcLabel(f.source) + '</span><span>·</span><span>' + esc(f.size) + '</span><span>·</span>' +
+      '<span>上传人 ' + esc(f.uploader) + '</span><span>·</span><span>上传于 2026-12-12 09:40</span><span>·</span>' +
+      '<span>耗时 ' + esc(f.dur || '—') + '</span><span>·</span><span>分块 ' + (f.chunks == null ? '—' : f.chunks) + '</span></div>' +
+      '<div class="doc-badges">' + phaseBadge(f) + admissionBadge(f) + riskBadge(f) + coverageBadge(f) +
+      (f.admission === '已入库' ? badge('neutral', 'check', '已入库（终态）') : '') + '</div>' +
+      '<div class="guard-note">' + guardNote(f) + '</div>' +
+      '<nav class="tabs" role="tablist">' + tabsDef.map(function (t) {
+        return '<button class="tab" role="tab" aria-selected="' + (tab === t[0]) + '" data-act="doc-tab" data-tab="' + t[0] + '" data-doc="' + f.id + '">' + t[1] +
+          (t[0] === 'chunks' ? '<span class="badge badge--neutral badge--sm">' + (f.chunks == null ? '—' : f.chunks) + '</span>' : '') + '</button>';
+      }).join('') + '</nav></div>';
+
+    let body = '';
+    if (tab === 'review' && S.role !== 'reviewer' && S.role !== 'admin') {
+      body = guardBlock('审核结论需要审核员角色', '你当前是' + ROLE_LABEL[S.role].split(' · ')[0] + '，可以查看解析、分块与分析结果。');
+    } else if (tab === 'overview') body = docOverview(f);
+    else if (tab === 'chunks') body = docChunks(f);
+    else if (tab === 'analysis') body = docAnalysis(f);
+    else if (tab === 'review') body = docReview(f);
+    else body = docAudit(f);
+
+    const rail = tab === 'review' ? docRail(f) : '';
+    return head + '<div class="content" style="padding-top:20px"><div class="doc-grid' + (rail ? ' has-rail' : '') + '"><div>' + body + '</div>' + rail + '</div></div>' +
+      (canAct(f) ? '<div class="fixed-action" data-only-mobile="1">' + mainActionHtml(f, true) + '</div>' : '');
+  }
+
+  function canAct(f) {
+    const m = mainActionOf(f);
+    return !!(m && m.act);
+  }
+
+  function mainActionOf(f) {
+    if (S.role === 'viewer') return null;
+    if (f.admission === '已入库' || f.admission === '已拒绝' || f.phase === 'deleting') return null;
+    if (f.phase === 'failed' || f.admission === '解析失败') {
+      if (!canOperate(f)) return null;
+      return { label: '重新解析', act: 'reparse', doc: f.id, cls: 'btn--danger', note: '会删除现有内容并重新解析；当前审核结论失效。' };
+    }
+    if (f.phase === 'backlogged') {
+      if (!canOperate(f)) return null;
+      return { label: '继续等待', act: 'wait-more', doc: f.id, cls: 'btn--primary', note: '积压通常会自动开始，不需要人为取消。' };
+    }
+    if (f.phase === 'stalled') {
+      if (!canOperate(f)) return null;
+      return { label: '取消后重新提交', act: 'cancel-parse', doc: f.id, cls: 'btn--primary', note: '已静默较久且没有 worker 在执行，等待通常不会好转。' };
+    }
+    if (f.phase === 'parsing' || f.phase === 'pending' || f.phase === 'finalizing') {
+      if (!canOperate(f)) return null;
+      return { label: '取消解析', act: 'cancel-parse', doc: f.id, cls: 'btn--secondary', note: '解析中可取消；取消后可重新提交。' };
+    }
+    if (f.admission === '待审核') {
+      if (!S.claimed[f.id]) return { label: '领取并审核', act: 'claim-review', doc: f.id, cls: 'btn--primary', note: '领取后 30 分钟内其他人看到"审核中"，超时自动释放。' };
+      return approveBtn(f);
+    }
+    if (f.admission === '审核中') return approveBtn(f);
+    if (f.admission === '已通过待入库') return { label: '确认入库', act: 'ingest-open', doc: f.id, cls: 'btn--primary', note: '通过 ≠ 入库：入库会二次确认，并把文档移入正式库。' };
+    if (f.admission === '入库中') return { label: '查看进度', act: 'ingest-progress', doc: f.id, cls: 'btn--secondary', note: '移动中不可删除或重新解析。' };
+    if (f.admission === '入库失败') return { label: '重试入库', act: 'ingest-open', doc: f.id, cls: 'btn--primary', note: '结论已保留，不必重新审核。' };
+    if (f.admission === '已退回') return { label: '重新提交审核', act: 'resubmit', doc: f.id, cls: 'btn--primary', note: '若只改了分块，可不必重新解析。' };
+    return null;
+  }
+
+  function myName() {
+    return (ROLE_LABEL[S.role] || '').split(' · ')[1] || '';
+  }
+  /* 重新解析 / 取消解析：Reviewer、Admin 可用；Operator 仅限本人提交（◐） */
+  function canOperate(f) {
+    if (S.role === 'reviewer' || S.role === 'admin') return true;
+    if (S.role === 'operator') return f.uploader === myName();
+    return false;
+  }
+  function canEditChunk() { return S.role === 'reviewer' || S.role === 'admin'; }
+
+  function approveBtn(f) {
+    const blockers = f.blockers || 0;
+    const waived = waivedValid();
+    const disabled = blockers > 0 && !waived;
+    return {
+      label: '通过', act: 'approve', doc: f.id, cls: 'btn--primary', disabled: disabled,
+      note: disabled ? ('存在 ' + blockers + ' 个阻断项，「通过」已禁用。若确认可接受，请到「审核」区勾选豁免并填写不少于 10 字的理由。') : '通过只写本地结论，不改动远端文档。'
+    };
+  }
+
+  function waivedValid() {
+    const chk = q('waiveChk');
+    const reason = q('waiveReason');
+    return !!(chk && chk.checked && reason && reason.value.trim().length >= 10);
+  }
+
+  function mainActionHtml(f, forMobile) {
+    const m = mainActionOf(f);
+    if (!m) {
+      if (f.admission === '审核中' && f.claimedBy) {
+        return '<span class="tiny">该文档已由 ' + esc(f.claimedBy) + ' 领取（剩余 ' + (f.remain || 18) + ' 分钟），当前为只读</span>';
+      }
+      return '<span class="tiny">当前状态无需你操作</span>';
+    }
+    return '<button class="btn ' + m.cls + '" type="button" data-act="' + m.act + '" data-doc="' + m.doc + '"' + (m.disabled ? ' disabled' : '') + (forMobile ? ' style="width:100%"' : '') + '>' + esc(m.label) + '</button>' +
+      (forMobile ? '' : '<button class="btn btn--ghost btn--sm" type="button" data-act="doc-more" aria-label="更多操作">' + ic('more') + '</button>');
+  }
+
+  function guardNote(f) {
+    const m = mainActionOf(f);
+    if (S.role === 'viewer') return ic('lock') + '<span>只读角色：写操作按钮不渲染（不是禁用后报错）。可以查看解析、分块与审核结论。</span>';
+    if (f.admission === '审核中' && f.claimedBy) return ic('lock') + '<span>该文档已由 ' + esc(f.claimedBy) + ' 领取，你只能查看。</span>';
+    if (S.conn === 'down') return ic('alert') + '<span>已与实例断开：写操作已暂停，页面显示的是缓存数据，可能不是最新。</span>';
+    if (!m && (f.phase === 'parsing' || f.phase === 'failed' || f.phase === 'stalled' || f.phase === 'backlogged')) {
+      return ic('lock') + '<span>运营只能重新解析 / 取消自己提交的文档；这篇的提交人是 ' + esc(f.uploader) + '。</span>';
+    }
+    if (m && m.note) return ic('help') + '<span>' + esc(m.note) + '</span>';
+    return ic('help') + '<span>主操作由状态机决定，且同一时刻只有一个。</span>';
+  }
+
+  function docOverview(f) {
+    let stallBar = '';
+    if (f.phase === 'backlogged') {
+      stallBar = '<div class="banner banner--info" style="position:static;border-radius:8px;margin-bottom:16px;border:1px solid #CFE4F5">' + ic('pause') +
+        '<span><b>实例繁忙，文档仍在排队</b>（已等待 ' + (f.waitMin || 14) + ' 分钟）。通常会自行开始，无需操作。</span>' +
+        '<span class="spacer"></span>' +
+        (canOperate(f)
+          ? '<button class="btn btn--secondary btn--sm" data-act="wait-more" data-doc="' + f.id + '">继续等待</button>' +
+            '<button class="btn btn--ghost btn--sm" data-act="cancel-parse" data-doc="' + f.id + '">取消解析</button>'
+          : '<span class="tiny">' + ic('lock') + ' 你只能查看：取消/重解析需审核员或提交人</span>') + '</div>';
+    }
+    if (f.phase === 'stalled') {
+      stallBar = '<div class="banner banner--warn" style="position:static;border-radius:8px;margin-bottom:16px;border:1px solid #F0DCBB">' + ic('alert') +
+        '<span><b>已 ' + (f.waitMin || 26) + ' 分钟没有进展，且没有任务在执行。</b>建议取消后重新提交，或联系实例管理员。</span>' +
+        '<span class="spacer"></span>' +
+        (canOperate(f)
+          ? '<button class="btn btn--secondary btn--sm" data-act="cancel-parse" data-doc="' + f.id + '">取消后重新提交</button>' +
+            '<button class="btn btn--ghost btn--sm" data-act="doc-more">联系实例管理员</button>'
+          : '<span class="tiny">' + ic('lock') + ' 你只能查看：取消/重解析需审核员或提交人</span>') + '</div>';
+    }
+    if (f.phase === 'failed') {
+      stallBar = '<div class="banner banner--danger" style="position:static;border-radius:8px;margin-bottom:16px;border:1px solid #F3C9C4">' + ic('x') +
+        '<span><b>解析失败了。</b>原因：' + esc(f.err || '解析器返回空内容') + '（失败在「' + esc(f.errStage || '解析') + '」）。可以重新解析，注意会删除现有内容。</span>' +
+        '<span class="spacer"></span>' +
+        (canOperate(f)
+          ? '<button class="btn btn--secondary btn--sm" data-act="reparse" data-doc="' + f.id + '">重新解析</button>'
+          : '<span class="tiny">' + ic('lock') + ' 你只能查看：重解析需审核员或提交人</span>') + '</div>';
+    }
+
+    const stages = [
+      { n: '排队', d: '已进入实例队列', t: '0.4s' },
+      { n: '解析', d: '文本抽取与版面还原', t: f.phase === 'completed' || f.phase === 'failed' ? '38s' : '' },
+      { n: '分块', d: '按段落切分并生成结构', t: f.phase === 'completed' ? '6s' : '' },
+      { n: '向量化', d: '写入向量库', t: f.phase === 'completed' ? '11s' : '' },
+      { n: '收尾子任务', d: '摘要 / 问答 / 图谱（3 个子任务）', t: f.phase === 'completed' ? '9s' : '' }
+    ];
+    const stageState = function (i) {
+      if (f.phase === 'completed') return 'ok';
+      if (f.phase === 'failed') return i === 0 ? 'ok' : i === 1 ? 'fail' : 'wait';
+      if (f.phase === 'backlogged') return i === 0 ? 'run' : 'wait';
+      if (f.phase === 'stalled') return i === 0 ? 'ok' : i === 1 ? 'run' : 'wait';
+      const p = f.progress || 45;
+      if (i === 0) return 'ok';
+      if (i === 1) return 'run';
+      return 'wait';
+    };
+
+    const timeline = S.data === 'error'
+      ? '<section class="card"><div class="card-h"><h2>阶段时间线</h2><div class="right tiny">' + badge('warn', 'alert', '阶段树不可用', true) + '</div></div>' +
+        '<p class="muted">阶段树接口不可用：只保留 <span class="mono">parse_status</span> 与错误信息，停滞判定退回本地阈值。</p>' +
+        '<div class="row mt12"><button class="btn btn--secondary btn--sm" data-act="retry-data">重试</button>' +
+        '<span class="tiny">这不是解析失败，只是无法展开细节。</span></div></section>'
+      : '<section class="card"><div class="card-h"><h2>阶段时间线</h2>' +
+      '<div class="right"><span class="tiny">尝试 1 / 2</span><button class="btn btn--ghost btn--sm" data-act="noop">历史尝试</button></div></div>' +
+      '<div class="timeline">' + stages.map(function (s, i) {
+        const st = stageState(i);
+        const desc = st === 'fail' ? ('失败：' + esc(f.err || '解析器返回空内容') + '（' + esc(f.errCode || '') + '）')
+          : st === 'run' ? '进行中…' : st === 'ok' ? s.d : '等待上游步骤完成';
+        return '<div class="tl-item tl-item--' + st + '"><span class="tl-dot"></span>' +
+          '<div><div class="tl-name">' + esc(s.n) + '</div><div class="tl-desc">' + desc + '</div></div>' +
+          '<span class="tl-time">' + (st === 'ok' ? s.t : st === 'run' ? (f.progress || 45) + '%' : '—') + '</span></div>';
+      }).join('') + '</div></section>';
+
+    const metrics = [
+      ['分块数', f.chunks == null ? '—' : f.chunks],
+      ['字符数', f.chunks == null ? '—' : '18,420'],
+      ['平均块长', f.chunks == null ? '—' : '767'],
+      ['最大块长', f.chunks == null ? '—' : '2,180'],
+      ['未就绪块', f.chunks == null ? '—' : '0'],
+      ['停用块', f.chunks == null ? '—' : '2']
+    ];
+    const metricCard = '<section class="card"><div class="card-h"><h2>关键指标</h2><div class="right tiny">缺失值显示 "—"，不显示 0</div></div>' +
+      '<div class="kpi-grid">' + metrics.map(function (m) {
+        return '<div class="kpi"><div class="k">' + m[0] + '</div><div class="v">' + m[1] + '</div></div>';
+      }).join('') + '</div></section>';
+
+    let next = '解析完成后会自动进入初步分析，随后进入审核队列。';
+    if (f.admission === '待审核') next = '该文档已进入审核队列：可以领取并给出结论。';
+    if (f.admission === '已通过待入库') next = '结论为"通过"，下一步是确认入库（会二次确认目标库与方式）。';
+    if (f.phase === 'failed') next = '先重新解析；解析成功后再进入分析。审核页不接受未解析完成的文档。';
+    if (f.phase === 'stalled' || f.phase === 'backlogged') next = '先处理停滞：积压可以继续等，卡死建议取消后重新提交。';
+
+    const nextCard = '<section class="card"><div class="card-h"><h2>下一步建议</h2></div>' +
+      '<p class="muted">' + esc(next) + '</p>' +
+      '<div class="row mt12">' +
+      (f.admission === '待审核' ? '<button class="btn btn--primary btn--sm" data-act="doc-tab" data-tab="review" data-doc="' + f.id + '">去审核</button>' : '') +
+      (f.phase === 'failed' && canOperate(f) ? '<button class="btn btn--danger btn--sm" data-act="reparse" data-doc="' + f.id + '">重新解析</button>' : '') +
+      '<button class="btn btn--ghost btn--sm" data-act="doc-tab" data-tab="analysis" data-doc="' + f.id + '">查看分析</button>' +
+      '</div></section>';
+
+    return stallBar + timeline + '<div class="mt16">' + metricCard + '</div><div class="mt16">' + nextCard + '</div>';
+  }
+
+  function docChunks(f) {
+    if (S.data === 'error') {
+      return errorBlock('分块加载失败（已重试 3 次）', '分块接口连续失败：无法展示分块内容，也不允许在无分块依据的情况下给出通过结论。页面其它区域仍可使用。',
+        [{ label: '重新加载', act: 'retry-data', primary: true }], '500 CHUNK_API_ERROR');
+    }
+    if (f.phase !== 'completed') {
+      return stateBlock('clock', '解析完成后可查看分块', '当前阶段：' + (f.phase === 'failed' ? '解析失败' : (f.phase === 'stalled' || f.phase === 'backlogged') ? '解析未开始（停滞）' : '解析中') + '。分块是审核判断的材料，解析完成前没有内容。',
+        [{ label: '查看进度', act: 'doc-tab', tab: 'overview', doc: f.id, primary: true }]);
+    }
+    if (f.chunks === 0) {
+      return '<div class="finding finding--blocker"><div class="finding-h">' + badge('danger', 'x', '阻断 R1') +
+        '<span>解析结果为空</span><span class="tiny" style="margin-left:auto">这不是"正常完成"</span></div>' +
+        '<div class="evidence">证据：<span class="mono">parse_status=completed</span> 且分块数 = 0</div>' +
+        '<div class="finding-acts">' + (canOperate(f) ? '<button class="btn btn--danger btn--sm" data-act="reparse" data-doc="' + f.id + '">重新解析</button>' : '') +
+        '<span class="tiny">0 块文档禁止通过；分析 tab 同样以 R1 呈现。</span></div></div>';
+    }
+    const types = [['text', '文本 24'], ['summary', '摘要 2'], ['table', '表格 1']];
+    const list = CHUNK_TEXT.map(function (t, i) {
+      const open = S.chunkOpen[f.id + '-' + i];
+      const target = S.targetChunk === (i + 1);
+      return '<div class="chunk-card' + (target ? ' is-target' : '') + '" id="chunk-' + (i + 1) + '">' +
+        '<div class="chunk-h"><span class="chunk-idx">#' + (i + 1) + '</span>' +
+        badge('neutral', 'doc', 'text', true) + badge('neutral', null, t.length + ' 字符', true) +
+        badge('success', 'check', '已索引', true) +
+        (i === 2 ? badge('dashed', 'help', '重新索引中', true) : '') +
+        '<span class="spacer" style="flex:1"></span>' +
+        (canEditChunk()
+          ? '<label class="check" style="font-size:12px"><input type="checkbox" ' + (i === 3 ? '' : 'checked') + ' data-act="toggle-chunk" data-doc="' + f.id + '" data-i="' + (i + 1) + '"><span>启用</span></label>' +
+            '<button class="btn btn--ghost btn--sm" data-act="edit-chunk" data-doc="' + f.id + '" data-i="' + (i + 1) + '">' + ic('pencil') + '编辑</button>'
+          : '<span class="tiny">' + ic('lock') + ' 只读（分块编辑需审核员）</span>') + '</div>' +
+        '<div class="chunk-body' + (open ? ' is-open' : '') + '">' + esc(t) + '</div>' +
+        '<button class="btn btn--link mt8" data-act="toggle-chunk-text" data-key="' + f.id + '-' + i + '">' + (open ? '收起' : '展开全部') + '</button>' +
+        '</div>';
+    }).join('');
+    const toolbar = '<div class="row wrap" style="margin-bottom:12px">' +
+      '<div class="seg">' + types.map(function (t) {
+        return '<button type="button" aria-pressed="' + (S.chunkType === t[0]) + '" data-act="chunk-type" data-v="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') + '</div>' +
+      '<span class="tiny" style="margin-left:auto">每页 50 · 当前 1–4 / 共 ' + f.chunks + ' 块</span></div>';
+    return toolbar + list +
+      '<p class="tiny mt12">编辑走"读取 → 编辑 → 带 revision 保存"；保存后若索引未就绪，块上会标"重新索引中"，列表顶部提示"检索生效可能有延迟"。</p>';
+  }
+
+  function findingsOf(f) {
+    if (f.chunks === 0) {
+      return [{ id: 'R1', sev: 'blocker', title: '解析结果为空', desc: '0 个分块', evidence: 'parse_status=completed，分块数 = 0', action: '重新解析', target: null }];
+    }
+    if (f.risk === 'high') {
+      return [
+        { id: 'R6', sev: 'blocker', title: '乱码 / 不可读', desc: '2 个分块', evidence: '第 7 块 42% 为不可识别字符「�…」，第 11 块 31%', action: '重新解析', target: 7 },
+        { id: 'R3', sev: 'warning', title: '超长分块', desc: '1 个分块', evidence: '第 2 块 2,180 字符（阈值 > 2,000）', action: '编辑或拆分该块', target: 2 },
+        { id: 'R5', sev: 'warning', title: '重复分块', desc: '去重比例 24%', evidence: '第 3 与第 9 块内容归一化后相同', action: '停用重复块', target: 3 },
+        { id: 'R9', sev: 'info', title: '摘要缺失', desc: '无 summary 类型分块', evidence: 'chunk_type 仅包含 text', action: '无需处理', target: null }
+      ];
+    }
+    if (f.risk === 'medium') {
+      return [
+        { id: 'R5', sev: 'warning', title: '重复分块', desc: '去重比例 22%', evidence: '第 4 与第 8 块内容归一化后相同', action: '停用重复块', target: 4 },
+        { id: 'R4', sev: 'info', title: '碎片化', desc: '短块占比 31%', evidence: '长度 < 20 字符的块占 31%（阈值 > 30%）', action: '无需处理', target: null },
+        { id: 'R9', sev: 'info', title: '摘要缺失', desc: '无 summary 类型分块', evidence: 'chunk_type 仅包含 text', action: '无需处理', target: null }
+      ];
+    }
+    return [{ id: 'R9', sev: 'info', title: '摘要缺失', desc: '无 summary 类型分块', evidence: 'chunk_type 仅包含 text', action: '无需处理', target: null }];
+  }
+
+  function docAnalysis(f) {
+    if (S.data === 'error') {
+      return errorBlock('分析暂不可用（已重试 3 次）', '分块接口失败导致无法产生新的风险结论；已有 finding 仍然可见，但「通过」需要豁免并填理由。',
+        [{ label: '重新分析', act: 'retry-data', primary: true }], '500 CHUNK_API_ERROR');
+    }
+    if (f.phase === 'failed') {
+      return stateBlock('help', '初步分析尚未完成', '解析失败时没有分块可供分析。先重新解析，成功后分析会自动重跑。',
+        canOperate(f) ? [{ label: '重新解析', act: 'reparse', doc: f.id, primary: true }] : [{ label: '查看进度', act: 'doc-tab', tab: 'overview', doc: f.id, primary: true }]);
+    }
+    if (f.phase !== 'completed') {
+      return stateBlock('clock', '初步分析尚未完成', '分析在解析完成后自动开始（约 5–10 秒）。',
+        [{ label: '查看进度', act: 'doc-tab', tab: 'overview', doc: f.id, primary: true }]);
+    }
+    const lowCoverage = (f.coverage || 100) < 80;
+    const items = findingsOf(f);
+    const head = '<div class="row wrap" style="margin-bottom:12px">' + riskBadge(f) +
+      badge(lowCoverage ? 'warn' : 'neutral', lowCoverage ? 'alert' : null, '已分析 ' + Math.round((f.chunks || 24) * (f.coverage || 100) / 100) + '/' + (f.chunks || 24) + '（' + (f.coverage || 100) + '%）') +
+      '<button class="btn btn--ghost btn--sm" data-act="toggle-rules">规则口径</button>' +
+      '<span class="tiny" style="margin-left:auto">分析版本 v1 · 阈值可配（未配置时用默认值）</span></div>' +
+      (lowCoverage ? '<div class="banner banner--warn" style="position:static;border-radius:8px;margin-bottom:12px;border:1px solid #F0DCBB">' + ic('alert') +
+        '<span>覆盖率不足 80%：风险等级封顶为"中"，不能给出"低风险"结论。已分析 ' + (f.coverage || 75) + '%。</span></div>' : '') +
+      '<details class="detail-fold" id="rulesFold"><summary>查看规则口径（默认阈值，可配）</summary><pre>R1 completed 且分块数=0 → 阻断\nR2 file_size≥20KB 且 text 块≤1 → 警告\nR3 单块 >2000 字符 → 警告\nR5 归一化去重比例 >20% → 警告\nR6 控制字符占比 >1% / 出现 U+FFFD → 阻断\n风险合成：任一阻断=高；≥2 警告=中；否则低（覆盖率 <80% 封顶"中"）</pre></details>';
+
+    const list = items.map(function (it) {
+      const cls = it.sev === 'blocker' ? 'finding--blocker' : it.sev === 'warning' ? 'finding--warning' : 'finding--info';
+      const bdg = it.sev === 'blocker' ? badge('danger', 'alert', '阻断 ' + it.id) : it.sev === 'warning' ? badge('warn', 'alert', '警告 ' + it.id) : badge('neutral', 'help', '信息 ' + it.id);
+      return '<div class="finding ' + cls + '"><div class="finding-h">' + bdg + '<span>' + esc(it.title) + '</span>' +
+        '<span class="tiny" style="margin-left:auto">' + esc(it.desc) + '</span></div>' +
+        '<div class="evidence">证据：' + esc(it.evidence) + '</div>' +
+        '<div class="finding-acts">' +
+        (it.target ? '<button class="btn btn--secondary btn--sm" data-act="locate-chunk" data-doc="' + f.id + '" data-i="' + it.target + '">定位第 ' + it.target + ' 块</button>' : '') +
+        '<span class="tiny">建议：' + esc(it.action) + '</span>' +
+        (it.sev === 'info' ? '' : '<button class="btn btn--ghost btn--sm" data-act="ignore-finding" data-doc="' + f.id + '" data-rule="' + it.id + '">忽略本次（需理由）</button>') +
+        '</div></div>';
+    }).join('');
+    return head + list;
+  }
+
+  function docReview(f) {
+    if (f.phase !== 'completed') {
+      return stateBlock('clock', '解析与分析完成后进入审核', '当前还差一步：' + (f.phase === 'failed' ? '重新解析成功' : '解析完成') + '。审核不接受未解析完成的文档。',
+        [{ label: '查看时间线', act: 'doc-tab', tab: 'overview', doc: f.id, primary: true }]);
+    }
+    if (f.claimedBy && f.claimedBy !== ROLE_LABEL[S.role].split(' · ')[1]) {
+      return stateBlock('lock', '该文档已由 ' + f.claimedBy + ' 领取', '剩余 ' + (f.remain || 18) + ' 分钟自动释放。为避免两人同审，你当前只能查看，不能提交结论。',
+        [{ label: '下一条待审核', act: 'nav', hash: '#/review', primary: true }]);
+    }
+
+    const claimed = S.claimed[f.id];
+    const blockers = f.blockers || 0;
+    const claimBar = '<div class="claim-bar">' +
+      (claimed ? badge('warn', 'shield', '你已领取 · 剩余 28 分钟') : badge('neutral', 'shield', '未领取')) +
+      '<span class="tiny">领取后 30 分钟内他人只读；超时自动释放并写审计。</span>' +
+      '<span class="right">' + (claimed
+        ? '<button class="btn btn--ghost btn--sm" data-act="release" data-doc="' + f.id + '">释放</button>'
+        : '<button class="btn btn--secondary btn--sm" data-act="claim" data-doc="' + f.id + '">领取</button>') + '</span></div>';
+
+    const material = '<section class="card mt16"><div class="card-h"><h2>判断材料</h2><div class="right tiny">全部在第一屏，不需要跳页</div></div>' +
+      '<div class="rail-item"><span class="k">风险 / 阻断项</span><span>' + riskBadge(f) + ' ' + (blockers ? badge('danger', 'alert', blockers + ' 个阻断', true) : badge('success', 'check', '无阻断', true)) + '</span></div>' +
+      '<div class="rail-item"><span class="k">覆盖率</span><span>' + (f.coverage == null ? '—' : (f.coverage + '%（' + f.chunks + '/' + f.chunks + '）')) + '</span></div>' +
+      '<div class="rail-item"><span class="k">分块</span><span>' + (f.chunks == null ? '—' : f.chunks + ' 块 · 未就绪 0 · 停用 2') + '</span></div>' +
+      '<div class="rail-item"><span class="k">历史结论</span><span>' + (f.admission === '已退回' ? '退回（李四 2026-12-11 14:20，格式问题）' : '无') + '</span></div>' +
+      (S.role === 'admin' ? '<div class="rail-item"><span class="k">自审</span><span>' + badge('dashed', null, '你在审核自己提交的文档（不阻断，仅标记）', true) + '</span></div>' : '') +
+      '</section>';
+
+    const e12 = (S.target === 'missing' || !findKb('kb-1').target)
+      ? '<div class="banner banner--warn" style="position:static;border-radius:8px;margin-top:16px;border:1px solid #F0DCBB">' + ic('alert') +
+        '<span><b>尚未配置正式库，通过后无法入库。</b>这不影响"通过"，但入库按钮会被禁用并说明原因。</span>' +
+        '<span class="spacer"></span><button class="btn btn--secondary btn--sm" data-act="nav" data-hash="#/kb/kb-1?tab=settings">查看设置</button></div>'
+      : '';
+
+    const blockersBlock = blockers > 0
+      ? '<div class="card mt16" style="border-color:#F4CFCA;background:#FFFCFB"><div class="card-h"><h3>豁免（存在阻断项）</h3>' +
+        '<div class="right">' + badge('danger', 'alert', blockers + ' 个阻断项', true) + '</div></div>' +
+        '<label class="check"><input type="checkbox" id="waiveChk" data-act="waive-change"><span>我已确认上述阻断项并决定放行（豁免须填写不少于 10 字的理由，审计会标记 <span class="mono">waived=true</span>）</span></label>' +
+        '<div class="field mt12" style="margin-bottom:0"><label for="waiveReason">豁免理由<span class="req">*</span></label>' +
+        '<textarea class="ta" id="waiveReason" data-bind="waiveReason" data-counter="waiveCount" placeholder="例如：只有 2 块乱码，位于附录扫描件，已确认不影响问答主流程。" style="min-height:72px"></textarea>' +
+        '<div class="counter" id="waiveCount">0 / 10（至少 10 字）</div></div></div>'
+      : '';
+
+    return claimBar + material + e12 + blockersBlock +
+      '<section class="card mt16"><div class="card-h"><h3>结论</h3><div class="right tiny">主操作在页面右上角（通过）；退回与拒绝为次级</div></div>' +
+      '<div class="field"><label>退回分类（退回 / 拒绝时必选）</label><div class="chips" id="catChips">' +
+      ['格式问题', '内容缺失', '解析错误', '重复内容', '内容过期', '敏感内容', '其他'].map(function (c) {
+        return '<button class="chip" type="button" aria-pressed="' + (S.form.returnCat === c) + '" data-act="pick-cat" data-cat="' + c + '">' + c + '</button>';
+      }).join('') + '</div></div>' +
+      '<div class="field"><label for="returnNote">说明 / 备注</label>' +
+      '<textarea class="ta" id="returnNote" data-bind="returnNote" data-counter="returnCount" placeholder="退回或拒绝时必填（≥10 字）；通过时可选，会随本次结论一并记录在审计中。">' + esc(S.form.returnNote || '') + '</textarea>' +
+      '<div class="counter" id="returnCount">' + ((S.form.returnNote || '').length) + ' / 200</div>' +
+      '<div class="err" id="returnErr" hidden>' + ic('alert') + '<span>请选择退回分类，并填写不少于 10 字的说明（当前不足）。</span></div></div>' +
+      '<div class="row mt16"><button class="btn btn--secondary" data-act="do-return" data-doc="' + f.id + '"' + (claimed ? '' : ' disabled title="请先领取"') + '>退回</button>' +
+      '<button class="btn btn--secondary" data-act="do-reject" data-doc="' + f.id + '"' + (claimed ? '' : ' disabled title="请先领取"') + '>拒绝</button>' +
+      '<span class="tiny">' + (claimed ? '通过请用页面右上角主按钮（会二次确认）。' : '请先领取该文档。') + '</span></div>' +
+      '</section>';
+  }
+
+  function docRail(f) {
+    const blockers = f.blockers || 0;
+    return '<aside class="doc-rail"><section class="card"><div class="card-h"><h3>决策摘要</h3></div>' +
+      '<div class="rail-item"><span class="k">风险</span><span>' + (f.risk ? riskBadge(f) : badge('dashed', 'help', '未分析', true)) + '</span></div>' +
+      '<div class="rail-item"><span class="k">阻断项</span><span>' + (blockers ? badge('danger', 'alert', blockers + ' 个', true) : badge('success', 'check', '无', true)) + '</span></div>' +
+      '<div class="rail-item"><span class="k">覆盖率</span><span>' + (f.coverage == null ? '—' : f.coverage + '%') + '</span></div>' +
+      '<div class="rail-item"><span class="k">领取</span><span>' + (S.claimed[f.id] ? '本人' : (f.claimedBy || '未领取')) + '</span></div>' +
+      '<div class="rail-item"><span class="k">入库目标</span><span>' + (findKb('kb-1').target ? '已配置' : badge('warn', 'alert', '缺失', true)) + '</span></div>' +
+      '<div class="hr"></div>' +
+      '<p class="tiny">判断依据顺序：先看阻断项，再看覆盖率，最后看风险等级。任何"通过"都会二次确认并复述风险。</p>' +
+      '</section></aside>';
+  }
+
+  function docAudit(f) {
+    const rows = S.audit.filter(function (a) { return a.obj === f.title || a.docId === f.id; });
+    if (!rows.length) {
+      return stateBlock('list', '该文档暂无操作记录', '上传、解析、审核、入库都会在这里留痕，且不可编辑删除。', []);
+    }
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>时间</th><th>操作人 · 角色</th><th>动作</th><th>结果</th><th>标记</th></tr></thead><tbody>' +
+      rows.map(function (a) {
+        return '<tr><td data-label="时间">' + esc(a.time) + '</td>' +
+          '<td data-label="操作人">' + esc(a.actor) + ' · ' + esc(a.role) + '</td>' +
+          '<td data-label="动作">' + esc(a.action) + '</td>' +
+          '<td data-label="结果">' + (a.result.indexOf('失败') === 0 ? badge('danger', 'x', a.result, true) : badge('success', 'check', a.result, true)) + '</td>' +
+          '<td data-label="标记">' + (a.flags && a.flags.length ? a.flags.map(function (f2) { return badge('warn', null, f2, true); }).join(' ') : '<span class="tiny">—</span>') + '</td></tr>';
+      }).join('') + '</tbody></table><div class="tbl-foot"><span>仅本文档 · 时间倒序 · 无编辑入口</span></div></div>';
+  }
+
+  /* =========================================================
+     10. 页面：审核工作台（P07）
+     ========================================================= */
+  function reviewQueue() {
+    return DOCS.filter(function (d) { return d.admission === '待审核' || d.admission === '审核中'; });
+  }
+
+  function pageReview() {
+    if (S.role !== 'reviewer' && S.role !== 'admin') {
+      return '<div class="content">' + guardBlock('审核工作台需要「审核员」角色', '你当前是' + ROLE_LABEL[S.role].split(' · ')[0] + '。这个页面不会显示空队列，避免让人误以为「没有待审文档」。') + '</div>';
+    }
+    let q = reviewQueue();
+    if (S.reviewFilter !== 'all') q = q.filter(function (d) { return d.risk === S.reviewFilter; });
+    q.sort(function (a, b) {
+      const rank = { high: 0, medium: 1, low: 2 };
+      const ra = rank[a.risk] == null ? 3 : rank[a.risk], rb = rank[b.risk] == null ? 3 : rank[b.risk];
+      if (ra !== rb) return ra - rb;
+      return (b.waitMin || 0) - (a.waitMin || 0);
+    });
+
+    const head = '<div class="content"><div class="page-head"><div><h1>审核工作台</h1>' +
+      '<p class="sub">排序三键固定：风险（高→低）→ 等待时长（长→短）→ 上传时间（早→晚），刷新后顺序一致。</p></div>' +
+      '<div class="right"><span class="tiny">今日已审 7 篇 · 队列 ' + reviewQueue().length + ' 篇</span></div></div>' +
+      '<div class="banner banner--warn" style="position:static;border-radius:8px;margin-bottom:16px;border:1px solid #F0DCBB">' + ic('alert') +
+      '<span>解析失败 3 篇 · 疑似卡死 1 篇不在审核队列（无法判断），但需要人处理。</span>' +
+      '<span class="spacer"></span><button class="btn btn--secondary btn--sm" data-act="kb-filter-goto" data-v="failed">去处理</button></div>';
+
+    const filters = '<div class="row wrap" style="margin-bottom:12px"><span class="tiny">风险：</span>' +
+      '<div class="seg">' + [['all', '全部'], ['high', '高'], ['medium', '中'], ['low', '低']].map(function (f) {
+        return '<button type="button" aria-pressed="' + (S.reviewFilter === f[0]) + '" data-act="review-filter" data-v="' + f[0] + '">' + f[1] + '</button>';
+      }).join('') + '</div>' +
+      '<span class="tiny" style="margin-left:8px">来源：</span><div class="seg"><button type="button" aria-pressed="true">全部</button><button type="button" aria-pressed="false">文件</button><button type="button" aria-pressed="false">URL</button></div>' +
+      '<label class="check" style="margin-left:8px"><input type="checkbox"><span>只显示无阻断项</span></label></div>';
+
+    let body;
+    if (S.data === 'loading') body = '<div class="tbl-wrap">' + Array(5).fill('<div class="sk sk-row"></div>').join('') + '</div>';
+    else if (S.data === 'error') body = errorBlock('审核队列加载失败', '实例返回 5xx，队列暂时不可用。已领取的任务不会因此丢失。', [{ label: '重试', act: 'retry-data', primary: true }], '500 QUEUE_ERROR');
+    else if (S.data === 'empty' || reviewQueue().length === 0) {
+      body = stateBlock('check', '没有待审核文档', '今日已审 7 篇，最近一篇完成于 10:22。队列空了，可以休息一下。',
+        [{ label: '查看已审记录', act: 'nav', hash: '#/audit', primary: true }]);
+    } else if (q.length === 0) {
+      body = stateBlock('search', '没有符合筛选条件的文档', '当前筛选：风险=' + ({ high: '高', medium: '中', low: '低' }[S.reviewFilter] || '全部') + '。清除筛选可看到全部 ' + reviewQueue().length + ' 篇。',
+        [{ label: '清除筛选', act: 'review-filter', v: 'all', primary: true }]);
+    } else {
+      body = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>标题</th><th>风险</th><th>阻断</th><th>等待</th><th class="col-hide">上传人</th><th class="col-hide">分块</th><th>操作</th></tr></thead><tbody>' +
+        q.map(function (d) {
+          const mine = S.claimed[d.id];
+          const other = d.claimedBy && !mine;
+          const op = other
+            ? badge('warn', 'lock', '审核中（' + d.claimedBy + '）· 剩 ' + (d.remain || 18) + ' 分', true)
+            : mine
+              ? '<button class="btn btn--primary btn--sm" data-act="open-doc-tab" data-doc="' + d.id + '" data-tab="review">去审核</button>'
+              : '<button class="btn btn--primary btn--sm" data-act="claim" data-doc="' + d.id + '">领取</button>';
+          return '<tr><td data-label="标题"><button class="link-strong" data-act="open-doc" data-doc="' + d.id + '">' + esc(d.title) + '</button>' +
+            '<div class="cell-sub">' + srcLabel(d.source) + ' · ' + (d.chunks || '—') + ' 块</div></td>' +
+            '<td data-label="风险">' + riskBadge(d) + '</td>' +
+            '<td data-label="阻断">' + (d.blockers ? badge('danger', 'alert', d.blockers + ' 个', true) : badge('success', 'check', '无', true)) + '</td>' +
+            '<td data-label="等待">' + esc((d.waitMin || 0) >= 60 ? Math.floor((d.waitMin || 0) / 60) + ' 小时 ' + ((d.waitMin || 0) % 60) + ' 分' : (d.waitMin || 0) + ' 分钟') + '</td>' +
+            '<td data-label="上传人" class="col-hide">' + esc(d.uploader) + '</td>' +
+            '<td data-label="分块" class="col-hide">' + (d.chunks == null ? '—' : d.chunks) + '</td>' +
+            '<td data-label="操作"><div class="row" style="gap:6px"><button class="btn btn--ghost btn--sm" data-act="preview" data-doc="' + d.id + '">快速预览</button>' + op + '</div></td></tr>';
+        }).join('') + '</tbody></table><div class="tbl-foot"><span>共 ' + q.length + ' 条 · 逐条处理（本版不做批量）</span></div></div>';
+    }
+    return head + filters + body + '</div>';
+  }
+
+  /* =========================================================
+     11. 页面：审计日志（P08）
+     ========================================================= */
+  function pageAudit() {
+    if (S.role !== 'admin' && S.role !== 'reviewer') {
+      return '<div class="content">' + guardBlock('审计日志需要管理员或审核员角色', '你当前是' + ROLE_LABEL[S.role].split(' · ')[0] + '，不能查看审计记录。') + '</div>';
+    }
+    const scoped = S.role === 'reviewer';
+    let rows = S.audit.filter(function (a) {
+      if (scoped && a.actor !== ROLE_LABEL[S.role].split(' · ')[1]) return false;
+      if (S.auditFilter.actor !== 'all' && a.actor !== S.auditFilter.actor) return false;
+      if (S.auditFilter.action !== 'all' && a.action !== S.auditFilter.action) return false;
+      return true;
+    });
+    const head = '<div class="content"><div class="page-head"><div><h1>审计日志</h1>' +
+      '<p class="sub">append-only：记录不可编辑、不可删除，也没有操作列。导出 CSV 会剔除凭据字段并对 <span class="mono">= + - @</span> 前缀做转义。</p></div>' +
+      '<div class="right"><button class="btn btn--secondary" type="button" data-act="export-audit">' + ic('download') + '导出 CSV</button></div></div>' +
+      (scoped ? '<div class="banner banner--info" style="position:static;border-radius:8px;margin-bottom:16px;border:1px solid #CFE0F5">' + ic('help') +
+        '<span>仅显示你参与的记录（当前 ' + rows.length + ' 条），不是全量数据。</span></div>' : '');
+
+    const filters = '<div class="row wrap" style="margin-bottom:12px">' +
+      '<select class="sel" style="width:160px" data-act="audit-actor"><option value="all">全部操作人</option>' +
+      ['管理员', '运营', '审核员', '系统'].map(function (r) { return '<option value="' + r + '">' + r + '</option>'; }).join('') + '</select>' +
+      '<select class="sel" style="width:180px" data-act="audit-action"><option value="all">全部动作</option>' +
+      ['审核通过', '审核退回', '解析失败', '上传完成', '入库提交', '配置变更', '停滞检测'].map(function (a) { return '<option value="' + a + '">' + a + '</option>'; }).join('') + '</select>' +
+      '<span class="tiny">时间范围：近 7 天（演示固定值）</span></div>';
+
+    let body;
+    if (S.data === 'loading') body = '<div class="tbl-wrap">' + Array(6).fill('<div class="sk sk-row"></div>').join('') + '</div>';
+    else if (S.data === 'error') body = errorBlock('审计日志加载失败', '读取本地记录超时；写操作仍被禁止（无痕不动作）。', [{ label: '重试', act: 'retry-data', primary: true }], 'DB_TIMEOUT');
+    else if (S.data === 'empty' || rows.length === 0) {
+      body = stateBlock('list', '暂无操作记录', '完成一次上传或审核后，这里会出现可追溯的记录（谁、何时、对什么、结果如何）。',
+        [{ label: '返回知识库', act: 'nav', hash: '#/kb', primary: true }]);
+    } else {
+      body = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>时间</th><th>操作人 · 角色</th><th>对象</th><th>动作</th><th>结果</th><th>来源</th><th>标记</th></tr></thead><tbody>' +
+        rows.map(function (a) {
+          return '<tr><td data-label="时间"><span title="2026-12-12T10:22:31+08:00">' + esc(a.time) + '</span></td>' +
+            '<td data-label="操作人">' + esc(a.actor) + ' · ' + esc(a.role) + '</td>' +
+            '<td data-label="对象">' + esc(a.obj) + '</td>' +
+            '<td data-label="动作">' + esc(a.action) + '</td>' +
+            '<td data-label="结果">' + (a.result.indexOf('失败') === 0 ? badge('danger', 'x', a.result, true) : badge('success', 'check', a.result, true)) + '</td>' +
+            '<td data-label="来源">' + badge('neutral', null, a.source, true) + '</td>' +
+            '<td data-label="标记">' + (a.flags && a.flags.length ? a.flags.map(function (f) { return badge('warn', null, f, true); }).join(' ') : '<span class="tiny">—</span>') + '</td></tr>';
+        }).join('') + '</tbody></table>' +
+        '<div class="tbl-foot"><span>共 ' + rows.length + ' 条 · 无操作列（不可编辑 / 删除）</span></div></div>';
+    }
+    return head + filters + body + '</div>';
+  }
+
+  /* =========================================================
+     12. 通用块
+     ========================================================= */
+  function stateBlock(icon, title, desc, acts) {
+    return '<div class="state">' + ic(icon) + '<h3>' + esc(title) + '</h3><p>' + esc(desc) + '</p>' +
+      (acts && acts.length ? '<div class="acts">' + acts.map(function (a) {
+        return '<button class="btn ' + (a.primary ? 'btn--primary' : 'btn--secondary') + '" data-act="' + a.act + '"' +
+          (a.hash ? ' data-hash="' + a.hash + '"' : '') + (a.kb ? ' data-kb="' + a.kb + '"' : '') + (a.v ? ' data-v="' + a.v + '"' : '') +
+          (a.tab ? ' data-tab="' + a.tab + '"' : '') + (a.doc ? ' data-doc="' + a.doc + '"' : '') + '>' + esc(a.label) + '</button>';
+      }).join('') + '</div>' : '') + '</div>';
+  }
+
+  function errorBlock(title, desc, acts, code) {
+    return '<div class="state state--error">' + ic('alert') + '<h3>' + esc(title) + '</h3><p>' + esc(desc) + '</p>' +
+      '<div class="acts">' + acts.map(function (a) {
+        return '<button class="btn ' + (a.primary ? 'btn--primary' : 'btn--secondary') + '" data-act="' + a.act + '"' + (a.hash ? ' data-hash="' + a.hash + '"' : '') + '>' + esc(a.label) + '</button>';
+      }).join('') + '</div>' +
+      (code ? '<details class="detail-fold"><summary>详情（内部码 / 时间）</summary><pre>code: ' + esc(code) + '\ntime: ' + nowStr() + '\ntraceId: 演示数据，无真实 trace</pre></details>' : '') +
+      '</div>';
+  }
+
+  function guardBlock(title, desc) {
+    return '<div class="state">' + ic('lock') + '<h3>' + esc(title) + '</h3><p>' + esc(desc) + ' 这是权限拦截，不是空数据。</p>' +
+      '<div class="acts"><button class="btn btn--primary" data-act="nav" data-hash="#/kb">回到知识库</button>' +
+      '<button class="btn btn--secondary" data-act="nav" data-hash="#/kb">查看我可访问的库</button></div></div>';
+  }
+
+  /* =========================================================
+     13. 渲染
+     ========================================================= */
+  function render() {
+    const route = parseRoute();
+    if (S.conn === 'none' && (route.name === 'doc' || route.name === 'review' || route.name === 'audit')) {
+      // 未连接时这些页面无意义 → 引导
+    }
+    let view = '';
+    if (route.name === 'connect') view = pageConnect();
+    else if (route.name === 'kblist') view = pageKbList();
+    else if (route.name === 'kbdetail') view = pageKbDetail(route);
+    else if (route.name === 'upload') view = pageUpload(route);
+    else if (route.name === 'doc') view = pageDoc(route);
+    else if (route.name === 'review') view = pageReview();
+    else if (route.name === 'audit') view = pageAudit();
+    else view = pageKbList();
+
+    q('app').innerHTML = sidebar(route) + '<div class="main">' + topbar(route) + banners() + view + '</div>';
+    renderOverlay();
+  }
+
+  function renderOverlay() {
+    const ov = q('overlay');
+    if (S.modal) {
+      const m = S.modal;
+      ov.className = 'open';
+      ov.innerHTML = '<div class="ov-mask" data-act="close-modal"></div>' +
+        '<div class="modal' + (m.wide ? ' modal--wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(m.title) + '">' +
+        '<div class="modal-h"><h2>' + esc(m.title) + '</h2><button class="close" data-act="close-modal" aria-label="关闭">×</button></div>' +
+        '<div class="modal-b" id="modalBody">' + m.body + '</div>' +
+        '<div class="modal-f">' +
+        (m.cancelText === false ? '' : '<button class="btn btn--secondary" data-act="close-modal">' + esc(m.cancelText || '取消') + '</button>') +
+        (m.confirmText ? '<button class="btn ' + (m.danger ? 'btn--danger' : 'btn--primary') + '" data-act="modal-confirm">' + esc(m.confirmText) + '</button>' : '') +
+        '</div></div>';
+    } else if (S.drawer) {
+      const d = S.drawer;
+      ov.className = 'open';
+      ov.innerHTML = '<div class="ov-mask" data-act="close-drawer"></div>' +
+        '<div class="drawer" role="dialog" aria-modal="true" aria-label="快速预览">' +
+        '<div class="drawer-h"><h2>' + esc(d.title) + '</h2><button class="close" data-act="close-drawer" aria-label="关闭" style="margin-left:auto;border:0;background:none;font-size:18px;cursor:pointer">×</button></div>' +
+        '<div class="drawer-b">' + d.body + '</div>' +
+        '<div class="drawer-f"><button class="btn btn--secondary" data-act="close-drawer">关闭</button>' +
+        '<button class="btn btn--primary" data-act="open-doc-tab" data-doc="' + d.doc + '" data-tab="review">打开详情去审核</button></div></div>';
+    } else {
+      ov.className = '';
+      ov.innerHTML = '';
+    }
+  }
+
+  /* =========================================================
+     14. 交互
+     ========================================================= */
+  function onDocClick(e) {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.getAttribute('data-act');
+    const docId = el.getAttribute('data-doc');
+    const f = docId ? buildFocus(docId) : null;
+
+    switch (act) {
+      case 'noop': return;
+      case 'toggle-sidebar': S.sidebar = !S.sidebar; render(); return;
+      case 'nav': e.preventDefault(); S.sidebar = false; go(el.getAttribute('data-hash') || '#/kb'); return;
+      case 'toggle-key': {
+        const inp = q('f-key');
+        if (inp) { inp.type = inp.type === 'password' ? 'text' : 'password'; el.textContent = inp.type === 'password' ? '显示' : '隐藏'; }
+        return;
+      }
+      case 'test-conn': runDiag(); return;
+      case 'reconnect': S.conn = 'ok'; toast('已恢复连接（演示）', 'ok'); render(); return;
+      case 'mode-real': toast('真实实例模式需要配置地址与 Key；原型只提供演示数据', 'error', '去连接', 'nav:#/connect'); return;
+      case 'mode-mock': toast('已是演示数据模式：所有内容来自内置示例', 'ok'); return;
+      case 'enter-kb': go('#/kb/' + el.getAttribute('data-kb')); return;
+      case 'open-create-kb': openCreateKb(); return;
+      case 'kb-tab': go('#/kb/kb-1?tab=' + el.getAttribute('data-tab')); return;
+      case 'kb-filter': S.kbFilter = el.getAttribute('data-v'); render(); return;
+      case 'kb-filter-goto': S.kbFilter = el.getAttribute('data-v'); go('#/kb/kb-1'); return;
+      case 'save-settings': toast('设置已保存，后续入库将使用新目标（演示）', 'ok'); pushAudit({ obj: '客服知识库（隔离库）', action: '配置变更', result: '成功' }); render(); return;
+      case 'go-upload': go('#/kb/' + el.getAttribute('data-kb') + '/upload'); return;
+      case 'up-tab': S.upTab = el.getAttribute('data-tab'); render(); return;
+      case 'pick-files': addSampleFiles(); return;
+      case 'start-upload': startUpload(); return;
+      case 'retry-failed': retryFailed(); return;
+      case 'retry-item': retryItem(el.getAttribute('data-id')); return;
+      case 'drop-item': S.queue = S.queue.filter(function (x) { return x.id !== el.getAttribute('data-id'); }); render(); return;
+      case 'reconcile': reconcile(el.getAttribute('data-id')); return;
+      case 'jump-dup': toast('已定位到已存在的文档《常见问题汇总 v1.md》（演示跳转）', 'ok', '打开', 'nav:#/docs/doc-9'); return;
+      case 'add-url': addUrl(); return;
+      case 'add-md': addMd(); return;
+      case 'md-status': S.form.mdStatus = el.getAttribute('data-v'); render(); return;
+      case 'open-doc': go('#/docs/' + el.getAttribute('data-doc')); return;
+      case 'open-doc-tab': S.drawer = null; go('#/docs/' + el.getAttribute('data-doc') + '?tab=' + (el.getAttribute('data-tab') || 'overview')); return;
+      case 'doc-tab': S.modal = null; go('#/docs/' + docId + '?tab=' + el.getAttribute('data-tab')); return;
+      case 'doc-more': openMoreMenu(f); return;
+      case 'title-edit': S.titleEditing = true; render(); setTimeout(function () { const i = q('titleInput'); if (i) { i.focus(); i.select(); } }, 30); return;
+      case 'cancel-title': S.titleEditing = false; render(); return;
+      case 'save-title': {
+        const i = q('titleInput');
+        if (i && i.value.trim()) {
+          patchDoc(docId, { title: i.value.trim() });
+          S.titleEditing = false;
+          pushAudit({ obj: i.value.trim(), action: '修改标题', result: '成功', docId: docId });
+          toast('标题已保存，并写入审计', 'ok');
+        }
+        render(); return;
+      }
+      case 'claim': claim(docId, false); return;
+      case 'claim-review': claim(docId, true); return;
+      case 'release': delete S.claimed[docId]; patchDoc(docId, { admission: '待审核' }); pushAudit({ obj: f.title, action: '释放领取', result: '成功', docId: docId }); toast('已释放领取，文档回到待审核', 'ok'); render(); return;
+      case 'approve': openApproveModal(f); return;
+      case 'do-return': openReturnModal(f, '退回'); return;
+      case 'do-reject': openReturnModal(f, '拒绝'); return;
+      case 'pick-cat': S.form.returnCat = el.getAttribute('data-cat'); render(); return;
+      case 'reparse': openReparseModal(f); return;
+      case 'cancel-parse': openCancelModal(f); return;
+      case 'wait-more': toast('已确认继续等待（不会自动取消）', 'ok'); return;
+      case 'resubmit': doResubmit(f); return;
+      case 'ingest-open': openIngestModal(f); return;
+      case 'ingest-progress': toast('入库进度：62%（演示），移动中不可删除或重新解析', 'ok'); return;
+      case 'locate-chunk': S.targetChunk = parseInt(el.getAttribute('data-i'), 10); go('#/docs/' + docId + '?tab=chunks'); setTimeout(function () { const c = q('chunk-' + S.targetChunk); if (c) c.scrollIntoView({ block: 'center' }); }, 60); return;
+      case 'chunk-type': S.chunkType = el.getAttribute('data-v'); render(); return;
+      case 'toggle-chunk-text': { const k = el.getAttribute('data-key'); S.chunkOpen[k] = !S.chunkOpen[k]; render(); return; }
+      case 'toggle-chunk': {
+        const on = el.checked;
+        pushAudit({ obj: f.title, action: on ? '启用分块' : '停用分块', result: '成功', docId: docId });
+        toast(on ? '分块已启用（新状态会写审计；检索是否已生效以索引状态为准）' : '已停用该分块，并写入审计', 'ok');
+        return;
+      }
+      case 'edit-chunk': openChunkEdit(f, el.getAttribute('data-i')); return;
+      case 'ignore-finding': openIgnoreModal(f, el.getAttribute('data-rule')); return;
+      case 'toggle-rules': { const d = q('rulesFold'); if (d) d.open = !d.open; return; }
+      case 'preview': openPreview(el.getAttribute('data-doc')); return;
+      case 'review-filter': S.reviewFilter = el.getAttribute('data-v'); render(); return;
+      case 'export-audit': toast('已导出 audit-2026-12-12.csv（演示）：凭据字段已剔除，= + - @ 前缀已转义', 'ok'); pushAudit({ obj: '审计日志', action: '导出 CSV', result: '成功' }); render(); return;
+      case 'close-modal': S.modal = null; renderOverlay(); return;
+      case 'close-drawer': S.drawer = null; renderOverlay(); return;
+      case 'modal-confirm': confirmModal(); return;
+      case 'retry-data': S.data = 'normal'; toast('已重新加载（演示）', 'ok'); render(); return;
+      case 'toast-action': {
+        const key = el.getAttribute('data-key') || '';
+        if (key.indexOf('nav:') === 0) go(key.slice(4));
+        return;
+      }
+      case 'toggle-role-menu': cycleRole(); return;
+      case 'waive-change': syncApprove(); return;
+      default: return;
+    }
+  }
+
+  function cycleRole() {
+    const order = ['admin', 'operator', 'reviewer', 'viewer'];
+    const i = order.indexOf(S.role);
+    S.role = order[(i + 1) % order.length];
+    toast('已切换为「' + ROLE_LABEL[S.role] + '」（原型演示用）：注意导航与按钮的变化', 'ok');
+    render();
+  }
+
+  /* ---- 连接诊断 ---- */
+  function runDiag() {
+    const addr = q('f-address');
+    if (addr && !/^https?:\/\/\S+/i.test(addr.value.trim())) {
+      q('addressErr').hidden = false;
+      addr.setAttribute('aria-invalid', 'true');
+      return;
+    }
+    if (q('addressErr')) q('addressErr').hidden = true;
+    if (q('f-key') && !S.form.key) { /* 原型不强制填 Key */ }
+    S.diag = { state: 'running', step: 0, results: [] };
+    render();
+    let i = 0;
+    const fail = DIAG_FAIL[S.testResult];
+    const limit = S.testResult === 'ok' ? DIAG_STEPS.length : fail.at;
+    const tick = function () {
+      i++;
+      S.diag.step = i;
+      if (i >= limit) {
+        S.diag.state = 'done';
+        S.diag.step = limit;
+        if (S.testResult === 'ok') {
+          S.conn = 'ok';
+          toast('连接成功：12 个知识库，探测耗时 0.8s', 'ok');
+        } else {
+          S.conn = 'ok';
+          toast('连接失败：第 ' + (fail.at + 1) + ' 步未通过，已保留你填写的内容', 'error', '去修正', '');
+        }
+        render();
+        return;
+      }
+      const list = q('diagList');
+      S.diag.step = i;
+      if (list) list.innerHTML = diagRows();
+      setTimeout(tick, 260);
+    };
+    setTimeout(function () {
+      const list = q('diagList');
+      S.diag.step = 0;
+      if (list) list.innerHTML = diagRows();
+      setTimeout(tick, 260);
+    }, 120);
+  }
+
+  /* ---- 新建知识库 ---- */
+  function openCreateKb() {
+    S.modal = {
+      title: '新建知识库',
+      body: '<div class="field"><label for="kbName">名称<span class="req">*</span></label><input class="inp" id="kbName" placeholder="例如：售后政策（隔离库）"></div>' +
+        '<div class="field"><label for="kbModel">embedding 模型</label>' +
+        '<select class="sel" id="kbModel"><option>bge-m3（推荐，与正式库一致）</option><option>text-embedding-3</option></select>' +
+        '<div class="help">有文档后不可更改；隔离库必须与正式库使用同一模型，否则无法入库。</div></div>' +
+        '<div class="field" style="margin-bottom:0"><label for="kbDesc">描述（可选）</label><input class="inp" id="kbDesc" placeholder="一句话说明这个库存什么资料"></div>',
+      confirmText: '创建',
+      onConfirm: function () {
+        const name = (q('kbName') || {}).value || '';
+        if (!name.trim()) { toast('请填写知识库名称', 'error'); return; }
+        KBS.unshift({ id: 'kb-' + (KBS.length + 1), name: name.trim(), desc: (q('kbDesc') || {}).value || '（未填写描述）', type: 'document', docs: 0, pending: 0, model: (q('kbModel') || {}).value || 'bge-m3', owner: '陈工', updated: nowStr().slice(0, 16), target: null });
+        S.modal = null;
+        pushAudit({ obj: name.trim(), action: '创建知识库', result: '成功' });
+        toast('知识库已创建；记得配置入库目标，否则无法入库', 'ok');
+        render();
+      }
+    };
+    renderOverlay();
+  }
+
+  /* ---- 上传 ---- */
+  let qseq = 0;
+  function addQueueItem(item) {
+    qseq++;
+    S.queue.push(Object.assign({ id: 'q' + qseq, size: '—', tab: 'file', status: 'queued', progress: 0 }, item));
+  }
+  function addSampleFiles() {
+    const exists = S.queue.some(function (x) { return x.name === '售后政策补充说明.pdf'; });
+    if (exists) { toast('演示文件已经加过一次了', 'ok'); return; }
+    addQueueItem({ name: '售后政策补充说明.pdf', size: '2.4 MB', result: 'done' });
+    addQueueItem({ name: '客服FAQ-12月.docx', size: '380 KB', result: 'done' });
+    addQueueItem({ name: '常见问题汇总.md', size: '12 KB', result: 'dup', note: '该文档已存在（同名文件）。不会创建第二条记录，可直接跳到已存在的版本。' });
+    addQueueItem({ name: '网络中断示例.docx', size: '210 KB', result: 'unknown', note: '网络中断时请求可能已经成功：结果为"未知"，恢复后会自动核对，不会重复创建。' });
+    addQueueItem({ name: '大附件示例.pdf', size: '62 MB', status: 'blocked', note: '超过上限：该文件 62 MB，上限 50 MB（由配置决定）。已拦下，不进入上传。' });
+    toast('已加入 5 条演示文件（其中 1 条超限被预检拦下）', 'ok');
+    render();
+  }
+  function addUrl() {
+    const u = (q('f-url') || {}).value || '';
+    if (!/^https?:\/\/\S+$/i.test(u.trim())) { toast('URL 必须以 http:// 或 https:// 开头', 'error'); return; }
+    if (S.queue.some(function (x) { return x.name === u.trim(); })) { toast('同一库内该 URL 已在队列中', 'error'); return; }
+    addQueueItem({ name: u.trim(), size: 'URL', tab: 'url', result: 'done' });
+    S.form.url = '';
+    toast('已加入队列：提交后会先进入解析', 'ok');
+    render();
+  }
+  function addMd() {
+    const t = (q('f-mdTitle') || {}).value || '';
+    const b = (q('f-mdBody') || {}).value || '';
+    if (!t.trim() || !b.trim()) { toast('标题与正文都不能为空', 'error'); return; }
+    if (b.length > 200000) { toast('正文超过 200000 字符上限', 'error'); return; }
+    addQueueItem({ name: t.trim() + '.md', size: b.length + ' 字符', tab: 'md', result: 'done', note: S.form.mdStatus === 'draft' ? '草稿状态：不参与检索，发布后才会进入解析。' : '' });
+    toast('已加入队列（' + (S.form.mdStatus === 'draft' ? '草稿' : '发布') + '）', 'ok');
+    render();
+  }
+  function startUpload() {
+    if (S.queue.some(function (x) { return x.status === 'uploading'; })) return;
+    const targets = S.queue.filter(function (x) { return x.status === 'queued'; });
+    if (!targets.length) return;
+    let idx = 0;
+    const step = function () {
+      if (idx >= targets.length) {
+        S.queue.forEach(function (x) {
+          if (x.status === 'done') { /* 生成文档 */ }
+        });
+        afterUpload();
+        return;
+      }
+      const item = targets[idx];
+      item.status = 'uploading';
+      item.progress = 0;
+      let p = 0;
+      const iv = setInterval(function () {
+        p += 34;
+        item.progress = Math.min(100, p);
+        renderQueueOnly();
+        if (p >= 100) {
+          clearInterval(iv);
+          item.status = item.result || 'done';
+          renderQueueOnly();
+          idx++;
+          setTimeout(step, 180);
+        }
+      }, 240);
+    };
+    step();
+  }
+  function renderQueueOnly() {
+    const card = q('queueCard');
+    if (card) {
+      card.innerHTML = queueInner();
+      return;
+    }
+    render();
+  }
+  function afterUpload() {
+    const dones = S.queue.filter(function (x) { return x.status === 'done'; });
+    let added = 0;
+    dones.forEach(function (x) {
+      if (!S.listDocTab[x.id]) {
+        S.listDocTab[x.id] = true;
+        added++;
+        DOCS.unshift({
+          id: 'doc-new-' + x.id, kbId: 'kb-1', title: x.name, source: x.tab === 'url' ? 'url' : x.tab === 'md' ? 'md' : 'file',
+          size: x.size, phase: 'parsing', progress: 12, waitMin: 0, admission: '待分析', risk: null, blockers: 0,
+          uploader: ROLE_LABEL[S.role].split(' · ')[1] || '张三', dur: '—', chunks: null, coverage: null
+        });
+        pushAudit({ obj: x.name, action: '上传完成', result: '成功' });
+      }
+    });
+    if (added) {
+      toast('已提交 ' + added + ' 份文档，正在解析', 'ok', '查看文档列表', 'nav:#/kb/kb-1');
+      pushAudit({ obj: '上传队列', action: '解析开始', result: '成功' });
+    }
+    render();
+  }
+  function retryFailed() {
+    S.queue.forEach(function (x) {
+      if (x.status === 'error' || x.status === 'unknown') { x.status = 'queued'; x.result = 'done'; x.note = ''; }
+    });
+    startUpload();
+    toast('仅重试失败项：已重新排队', 'ok');
+  }
+  function retryItem(id) {
+    const it = S.queue.filter(function (x) { return x.id === id; })[0];
+    if (!it) return;
+    it.status = 'queued'; it.result = 'done'; it.note = '';
+    render();
+    startUpload();
+  }
+  function reconcile(id) {
+    const it = S.queue.filter(function (x) { return x.id === id; })[0];
+    if (!it) return;
+    it.status = 'done';
+    it.note = '已核对：远端确实收到了这份文档（对账成功），不会重复创建。';
+    toast('对账完成：该文件已成功提交，状态收敛为"已提交"', 'ok');
+    afterUpload();
+  }
+
+  /* ---- 审核 ---- */
+  function claim(docId, thenReview) {
+    const f = buildFocus(docId);
+    S.claimed[docId] = true;
+    patchDoc(docId, { admission: '审核中' });
+    pushAudit({ obj: f.title, action: '领取审核任务', result: '成功', docId: docId });
+    toast('已领取，30 分钟内其他人只读', 'ok');
+    if (thenReview) go('#/docs/' + docId + '?tab=review');
+    else render();
+  }
+
+  function syncApprove() {
+    const route = parseRoute();
+    if (route.name === 'doc') {
+      const f = buildFocus(route.doc);
+      const btns = all('[data-act="approve"]');
+      const disabled = (f.blockers || 0) > 0 && !waivedValid();
+      btns.forEach(function (b) { b.disabled = disabled; });
+      const note = q('guardNoteText');
+      const counter = q('waiveCount');
+      const rr = q('waiveReason');
+      if (counter && rr) {
+        const n = rr.value.trim().length;
+        counter.textContent = n + ' / 10（至少 10 字）';
+        counter.className = 'counter' + (n >= 10 ? '' : ' is-over');
+      }
+    }
+  }
+
+  function openApproveModal(f) {
+    const blockers = f.blockers || 0;
+    const waived = waivedValid();
+    if (blockers > 0 && !waived) { toast('存在阻断项：请先勾选豁免并填写不少于 10 字的理由', 'error'); return; }
+    S.modal = {
+      title: '确认通过',
+      body: '<p>确认通过《<b>' + esc(f.title) + '</b>》？</p>' +
+        '<div class="mt12"><div class="rail-item"><span class="k">风险等级</span><span>' + (f.risk === 'high' ? '高' : f.risk === 'medium' ? '中' : '低') + '</span></div>' +
+        '<div class="rail-item"><span class="k">阻断项</span><span>' + (blockers ? blockers + ' 个（已豁免）' : '无') + '</span></div>' +
+        '<div class="rail-item"><span class="k">覆盖率</span><span>' + (f.coverage == null ? '—' : f.coverage + '%') + '</span></div>' +
+        '<div class="rail-item"><span class="k">备注</span><span>' + ((S.form.returnNote || '').trim() ? '已填写（随结论入审计）' : '未填写（可选）') + '</span></div></div>' +
+        '<p class="tiny mt12">通过只写本地结论，<b>不会改动远端文档</b>；通过 ≠ 入库，之后需要单独确认入库。</p>',
+      confirmText: '确认通过',
+      danger: false,
+      onConfirm: function () {
+        patchDoc(f.id, { admission: '已通过待入库', phase: 'completed' });
+        pushAudit({ obj: f.title, action: '审核通过', result: '成功', docId: f.id, flags: blockers ? ['豁免'] : [] });
+        if (blockers) pushAudit({ obj: f.title, action: '豁免阻断项', result: '成功', docId: f.id, flags: ['已豁免'] });
+        S.modal = null;
+        toast('已通过：状态变为"已通过待入库"，下一步是确认入库', 'ok', '确认入库', 'nav:#/docs/' + f.id);
+        render();
+      }
+    };
+    renderOverlay();
+  }
+
+  function openReturnModal(f, kind) {
+    const cat = S.form.returnCat || '';
+    const note = (S.form.returnNote || '').trim();
+    const err = q('returnErr');
+    if (!cat || note.length < 10) {
+      if (err) err.hidden = false;
+      toast('请选择' + kind + '分类，并填写不少于 10 字的说明（当前 ' + note.length + ' 字）', 'error');
+      return;
+    }
+    S.modal = {
+      title: '确认' + kind,
+      body: '<p>确认' + kind + '《<b>' + esc(f.title) + '</b>》？</p>' +
+        '<div class="mt12"><div class="rail-item"><span class="k">分类</span><span>' + esc(cat) + '</span></div>' +
+        '<div class="rail-item"><span class="k">说明</span><span style="max-width:60%;text-align:right">' + esc(note) + '</span></div></div>' +
+        '<p class="tiny mt12">' + (kind === '退回'
+          ? '退回后文档回到"已退回"：可以重新解析，或只改分块后重新提交审核。'
+          : '拒绝是终态，不可撤销（可选同时删除远端文档，需要输入确认词）。') + '结论与说明会写入审计。</p>',
+      confirmText: '确认' + kind,
+      danger: kind === '拒绝',
+      onConfirm: function () {
+        patchDoc(f.id, { admission: kind === '退回' ? '已退回' : '已拒绝' });
+        delete S.claimed[f.id];
+        pushAudit({ obj: f.title, action: kind === '退回' ? '审核退回' : '拒绝文档', result: '成功', docId: f.id });
+        S.modal = null;
+        S.form.returnCat = '';
+        S.form.returnNote = '';
+        toast(kind === '退回' ? '已退回，说明已写入审计' : '已拒绝（终态），标记已写入审计', 'ok');
+        go('#/review');
+      }
+    };
+    renderOverlay();
+  }
+
+  function openReparseModal(f) {
+    S.modal = {
+      title: '重新解析',
+      body: '<p>将<b>删除现有内容并重新解析</b>《' + esc(f.title) + '》。</p>' +
+        '<ul style="margin:10px 0 0;padding-left:18px;color:var(--c-text-2)"><li>现有分块会被删除并重建</li><li>当前审核结论将失效（保留在审计中）</li><li>该操作不可撤回，但可以再次重试</li></ul>',
+      confirmText: '重新解析并删除现有内容',
+      danger: true,
+      onConfirm: function () {
+        patchDoc(f.id, { phase: 'parsing', progress: 5, admission: '待分析', chunks: null, risk: null, coverage: null, err: null });
+        pushAudit({ obj: f.title, action: '重新解析', result: '成功', docId: f.id, flags: ['原结论失效'] });
+        S.modal = null;
+        toast('已提交重新解析：状态回到"解析中"，原结论已标记失效', 'ok');
+        go('#/docs/' + f.id + '?tab=overview');
+      }
+    };
+    renderOverlay();
+  }
+
+  function openCancelModal(f) {
+    S.modal = {
+      title: '取消解析',
+      body: '<p>确认取消《' + esc(f.title) + '》的解析？</p><p class="tiny mt8">取消后可以重新提交解析；已产生的分块会被丢弃。若这是"积压"（仍在排队），其实通常不需要取消。</p>',
+      confirmText: '取消解析',
+      danger: true,
+      onConfirm: function () {
+        patchDoc(f.id, { phase: 'cancelled', admission: '待分析', progress: 0 });
+        pushAudit({ obj: f.title, action: '取消解析', result: '成功', docId: f.id });
+        S.modal = null;
+        toast('已取消解析，可重新提交', 'ok');
+        render();
+      }
+    };
+    renderOverlay();
+  }
+
+  function doResubmit(f) {
+    patchDoc(f.id, { admission: '待审核' });
+    pushAudit({ obj: f.title, action: '重新提交审核', result: '成功', docId: f.id });
+    toast('已重新提交审核（未重新解析）', 'ok');
+    render();
+  }
+
+  /* ---- 入库 ---- */
+  function openIngestModal(f) {
+    if (S.target === 'missing') {
+      S.modal = {
+        title: '无法入库',
+        body: '<p><b>尚未配置正式库，或配置不合法。</b></p>' +
+          '<ul style="margin:10px 0 0;padding-left:18px;color:var(--c-text-2)">' +
+          '<li>隔离库与正式库的 embedding 模型不一致（bge-m3 vs text-embedding-3）</li>' +
+          '<li>目标库是临时库，不能作为入库目标</li>' +
+          '<li>或管理员尚未在本后台配置映射</li></ul>' +
+          '<p class="tiny mt12">这是"配置缺失"，不是"网络错误"。通过结论不受影响，仍保留在"已通过待入库"。</p>',
+        confirmText: '去配置（管理员）',
+        onConfirm: function () { S.modal = null; go('#/kb/kb-1?tab=settings'); }
+      };
+      renderOverlay();
+      return;
+    }
+    S.modal = {
+      title: '确认入库',
+      body: '<div class="rail-item"><span class="k">源库</span><span>客服知识库（隔离库）</span></div>' +
+        '<div class="rail-item"><span class="k">目标库</span><span>正式库 · 客服</span></div>' +
+        '<div class="rail-item"><span class="k">方式</span><span>复用向量（默认）· 可选目标库重新解析</span></div>' +
+        '<div class="rail-item"><span class="k">条数</span><span>1 篇</span></div>' +
+        '<p class="tiny mt12">文档将从隔离库<b>移入</b>正式库，隔离库不再保留副本（历史留存在本后台的审计与分块快照中）。移动中不能删除或重新解析。</p>' +
+        '<div class="field mt12" style="margin-bottom:0"><label>入库方式</label><div class="seg"><button type="button" aria-pressed="true">复用向量</button><button type="button" aria-pressed="false">目标库重新解析</button></div></div>',
+      confirmText: '确认入库',
+      onConfirm: function () {
+        runIngest(f);
+      }
+    };
+    renderOverlay();
+  }
+
+  function runIngest(f) {
+    S.modal = {
+      title: '正在入库',
+      cancelText: false,
+      confirmText: false,
+      body: '<p class="muted">正在移入正式库，可以离开本页，完成后会在右上角提示。</p>' +
+        '<div class="mt16 prog-row"><span style="font-size:20px;font-weight:600;font-variant-numeric:tabular-nums" id="ingPct">0%</span>' +
+        '<span class="bar bar--lg" style="flex:1"><i id="ingBar" style="width:0%"></i></span></div>' +
+        '<div class="tiny mt8" id="ingMeta">已处理 0 / 共 1</div>'
+    };
+    renderOverlay();
+    let p = 0;
+    const iv = setInterval(function () {
+      p += 20;
+      const bar = q('ingBar'), pct = q('ingPct'), meta = q('ingMeta');
+      if (bar) bar.style.width = p + '%';
+      if (pct) pct.textContent = p + '%';
+      if (meta) meta.textContent = '已处理 ' + (p >= 100 ? 1 : 0) + ' / 共 1';
+      if (p >= 100) {
+        clearInterval(iv);
+        setTimeout(function () {
+          if (S.ingestResult === 'ok') {
+            patchDoc(f.id, { admission: '已入库', progress: 100 });
+            pushAudit({ obj: f.title, action: '入库完成', result: '成功', docId: f.id });
+            S.modal = null;
+            toast('已入库：文档现在在「正式库 · 客服」中', 'ok', '到正式库查看', 'nav:#/docs/' + f.id);
+            render();
+          } else {
+            patchDoc(f.id, { admission: '入库失败' });
+            pushAudit({ obj: f.title, action: '入库失败', result: '失败 · TARGET_TIMEOUT', docId: f.id });
+            S.modal = null;
+            toast('入库失败：目标库写入超时。审核结论已保留，可以直接重试入库。', 'error', '重试入库', 'nav:#/docs/' + f.id);
+            render();
+          }
+        }, 420);
+      }
+    }, 380);
+  }
+
+  /* ---- 分块 ---- */
+  function openChunkEdit(f, i) {
+    S.modal = {
+      title: '编辑分块 #' + i,
+      wide: true,
+      body: '<div class="field" style="margin-bottom:0"><label for="chunkTa">内容（保存时带 content_revision）</label>' +
+        '<textarea class="ta" id="chunkTa" style="min-height:180px">' + esc(CHUNK_TEXT[(parseInt(i, 10) - 1) % CHUNK_TEXT.length]) + '</textarea>' +
+        '<div class="help">若他人已修改该块，保存会被拒绝并保留你的输入（不静默覆盖）。保存后索引会短暂"重新索引中"。</div></div>',
+      confirmText: '保存',
+      onConfirm: function () {
+        S.modal = null;
+        pushAudit({ obj: f.title, action: '编辑分块', result: '成功', docId: f.id });
+        toast('分块已保存；索引状态变为"重新索引中"，检索生效可能有延迟', 'ok');
+        render();
+      }
+    };
+    renderOverlay();
+  }
+
+  function openIgnoreModal(f, rule) {
+    S.modal = {
+      title: '忽略本次 ' + rule + '（需理由）',
+      body: '<div class="field" style="margin-bottom:0"><label for="ignoreReason">理由<span class="req">*</span></label>' +
+        '<textarea class="ta" id="ignoreReason" style="min-height:80px" placeholder="例如：该块为扫描件附录，乱码不影响问答主流程。"></textarea>' +
+        '<div class="help">理由会写入审计（用于统计规则误报率），不会修改分块内容。</div></div>',
+      confirmText: '记录忽略',
+      onConfirm: function () {
+        const r = (q('ignoreReason') || {}).value || '';
+        if (r.trim().length < 10) { toast('理由需不少于 10 字（当前 ' + r.trim().length + ' 字）', 'error'); return; }
+        pushAudit({ obj: f.title, action: '忽略分析项 ' + rule, result: '成功', docId: f.id });
+        S.modal = null;
+        toast('已记录忽略理由，并写入审计', 'ok');
+        render();
+      }
+    };
+    renderOverlay();
+  }
+
+  /* ---- 更多 / 预览 ---- */
+  function openMoreMenu(f) {
+    S.modal = {
+      title: '更多操作',
+      body: '<p class="muted">主操作之外的次要动作都在这里，避免主操作变成多个按钮。无权限的动作不渲染，而不是渲染后报错。</p>' +
+        '<div class="mt16" style="display:flex;flex-direction:column;gap:8px">' +
+        (canOperate(f) ? '<button class="btn btn--secondary" data-act="cancel-parse" data-doc="' + f.id + '">取消解析</button>' : '') +
+        (canOperate(f) ? '<button class="btn btn--secondary" data-act="reparse" data-doc="' + f.id + '">重新解析（会删除现有内容）</button>' : '') +
+        '<button class="btn btn--secondary" data-act="noop">联系上传者</button>' +
+        (S.role === 'admin'
+          ? '<button class="btn btn--secondary" data-act="noop" ' + (f.admission === '入库中' ? 'disabled title="移动中不可操作"' : '') + '>删除文档</button>'
+          : '') +
+        '</div>' + (S.role === 'viewer' ? '<p class="tiny mt12">' + ic('lock') + ' 只读角色：没有任何写操作入口。</p>' : ''),
+      cancelText: '关闭'
+    };
+    renderOverlay();
+  }
+
+  function openPreview(docId) {
+    const d = findDoc(docId);
+    const items = findingsOf(d);
+    const blockers = items.filter(function (x) { return x.sev === 'blocker'; });
+    S.drawer = {
+      doc: docId,
+      title: '快速预览 · ' + d.title,
+      body: '<div class="row wrap" style="margin-bottom:12px">' + riskBadge(d) +
+        badge(d.blockers ? 'danger' : 'success', d.blockers ? 'alert' : 'check', (d.blockers || 0) + ' 个阻断', true) +
+        badge('neutral', null, '覆盖 ' + (d.coverage || 100) + '%', true) +
+        badge('neutral', null, (d.chunks || 0) + ' 块', true) + '</div>' +
+        (blockers.length ? '<div class="finding finding--blocker"><div class="finding-h">' + badge('danger', 'alert', '阻断 ' + blockers[0].id) +
+          '<span>' + esc(blockers[0].title) + '</span></div><div class="evidence">' + esc(blockers[0].evidence) + '</div></div>' : '') +
+        '<div class="card-h mt16"><h3 style="font-size:14px">分块抽样（前 3 块）</h3></div>' +
+        CHUNK_TEXT.slice(0, 3).map(function (t, i) {
+          return '<div class="chunk-card" style="margin-bottom:8px"><div class="chunk-h"><span class="chunk-idx">#' + (i + 1) + '</span>' +
+            badge('neutral', null, t.length + ' 字符', true) + '</div>' +
+            '<div class="chunk-body" style="max-height:110px">' + esc(t) + '</div></div>';
+        }).join('') +
+        '<p class="tiny mt12">低风险无阻断的文档可以在这里直接通过，不必打开详情（吞吐关键）。</p>'
+    };
+    renderOverlay();
+  }
+
+  function confirmModal() {
+    const m = S.modal;
+    if (!m) return;
+    if (typeof m.onConfirm === 'function') m.onConfirm();
+  }
+
+  /* =========================================================
+     15. 输入绑定
+     ========================================================= */
+  document.addEventListener('input', function (e) {
+    const el = e.target;
+    if (el.id === 'f-address') {
+      S.form.address = el.value;
+      if (/^https?:\/\/\S+/i.test(el.value.trim())) { const er = q('addressErr'); if (er) er.hidden = true; el.removeAttribute('aria-invalid'); }
+    }
+    if (el.id === 'f-key') S.form.key = el.value;
+    if (el.id === 'f-tenant') S.form.tenant = el.value;
+    if (el.id === 'f-url') S.form.url = el.value;
+    if (el.id === 'f-urlTitle') S.form.urlTitle = el.value;
+    if (el.id === 'f-mdTitle') S.form.mdTitle = el.value;
+    if (el.id === 'f-mdBody') {
+      S.form.mdBody = el.value;
+      const c = q('mdCount');
+      if (c) { c.textContent = el.value.length + ' / 200000'; c.className = 'counter' + (el.value.length > 200000 ? ' is-over' : ''); }
+    }
+    if (el.id === 'returnNote') {
+      S.form.returnNote = el.value;
+      const c = q('returnCount');
+      if (c) c.textContent = el.value.length + ' / 200';
+      const er = q('returnErr');
+      if (er && S.form.returnCat && el.value.trim().length >= 10) er.hidden = true;
+    }
+    if (el.id === 'waiveReason') {
+      S.form.waiveReason = el.value;
+      syncApprove();
+    }
+    if (el.id === 'kbSearch') {
+      const kw = el.value.trim().toLowerCase();
+      let shown = 0;
+      all('.kb-card').forEach(function (c) {
+        const hit = !kw || (c.getAttribute('data-name') || '').toLowerCase().indexOf(kw) >= 0;
+        c.hidden = !hit;
+        if (hit) shown++;
+      });
+      const nr = q('kbNoResult');
+      if (nr) nr.hidden = shown > 0;
+    }
+  });
+
+  document.addEventListener('change', function (e) {
+    const el = e.target;
+    if (el.id === 'waiveChk') syncApprove();
+    if (el.getAttribute('data-act') === 'audit-actor') { S.auditFilter.actor = el.value; }
+    if (el.getAttribute('data-act') === 'audit-action') { S.auditFilter.action = el.value; }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      if (S.modal) { S.modal = null; renderOverlay(); }
+      else if (S.drawer) { S.drawer = null; renderOverlay(); }
+      else if (S.sidebar) { S.sidebar = false; render(); }
+    }
+    if (e.key === 'Enter' && S.modal && e.target.tagName !== 'TEXTAREA') {
+      const m = S.modal;
+      if (m.confirmText) { e.preventDefault(); confirmModal(); }
+    }
+  });
+
+  document.addEventListener('click', onDocClick);
+
+  /* =========================================================
+     16. 演示面板
+     ========================================================= */
+  function demoHtml() {
+    const opt = function (group, value, label, current) {
+      return '<button data-demo="' + group + '" data-v="' + value + '" aria-pressed="' + (current === value) + '">' + label + '</button>';
+    };
+    return '<h4>原型演示工具（非产品界面）</h4>' +
+      '<div class="note">切换下面的开关可以看到同一页面的空 / 加载 / 错误 / 无权限 / 解析失败 / 停滞状态。</div><div class="divider"></div>' +
+      '<div class="grp"><h4>角色</h4><div class="opts">' +
+      opt('role', 'admin', '管理员', S.role) + opt('role', 'operator', '运营', S.role) + opt('role', 'reviewer', '审核员', S.role) + opt('role', 'viewer', '观察者', S.role) + '</div></div>' +
+      '<div class="grp"><h4>连接</h4><div class="opts">' +
+      opt('conn', 'ok', '已连接', S.conn) + opt('conn', 'none', '未配置', S.conn) + opt('conn', 'down', '已断开', S.conn) + '</div></div>' +
+      '<div class="grp"><h4>页面数据</h4><div class="opts">' +
+      opt('data', 'normal', '正常', S.data) + opt('data', 'empty', '空', S.data) + opt('data', 'loading', '加载中', S.data) +
+      opt('data', 'error', '接口错误', S.data) + opt('data', 'forbidden', '无权限 403', S.data) + '</div></div>' +
+      '<div class="grp"><h4>文档详情场景</h4><div class="opts">' +
+      opt('docScene', 'auto', '跟随列表', S.docScene) + opt('docScene', 'failed', '解析失败', S.docScene) +
+      opt('docScene', 'backlog', '积压', S.docScene) + opt('docScene', 'stalled', '卡死', S.docScene) + opt('docScene', 'zero', '0 块', S.docScene) + '</div></div>' +
+      '<div class="grp"><h4>连接诊断结果</h4><div class="opts">' +
+      opt('testResult', 'ok', '全部通过', S.testResult) + opt('testResult', '401', '第5步 401', S.testResult) + opt('testResult', 'timeout', '第4步超时', S.testResult) + '</div></div>' +
+      '<div class="grp"><h4>入库目标 / 入库结果</h4><div class="opts">' +
+      opt('target', 'ok', '目标已配置', S.target) + opt('target', 'missing', '目标缺失', S.target) +
+      opt('ingest', 'ok', '入库成功', S.ingestResult) + opt('ingest', 'fail', '入库失败', S.ingestResult) + '</div></div>' +
+      '<div class="grp"><h4>自检</h4><div class="opts">' +
+      '<button data-demo="gray" data-v="toggle" aria-pressed="' + S.gray + '">灰度自检（AC-60）</button>' +
+      '<button data-demo="goto" data-v="review">直达审核台</button>' +
+      '<button data-demo="goto" data-v="audit">直达审计</button>' +
+      '<button data-demo="goto" data-v="connect">直达连接</button>' +
+      '<button data-demo="reset" data-v="1">重置演示数据</button></div></div>' +
+      '<div class="note">窄屏：把窗口拖到 ≤767px 宽，可看表格转卡片、底部固定主操作、弹窗全屏。</div>';
+  }
+
+  function renderDemo() {
+    q('demoPanel').innerHTML = demoHtml();
+  }
+
+  q('demoFab').addEventListener('click', function () {
+    const p = q('demoPanel');
+    p.classList.toggle('open');
+    this.setAttribute('aria-expanded', p.classList.contains('open') ? 'true' : 'false');
+  });
+
+  q('demoPanel').addEventListener('click', function (e) {
+    const b = e.target.closest('[data-demo]');
+    if (!b) return;
+    const g = b.getAttribute('data-demo');
+    const v = b.getAttribute('data-v');
+    if (g === 'role') S.role = v;
+    else if (g === 'conn') { S.conn = v; if (v === 'none') { go('#/connect'); } }
+    else if (g === 'data') { S.data = v; }
+    else if (g === 'docScene') S.docScene = v;
+    else if (g === 'testResult') { S.testResult = v; S.diag = { state: 'idle', step: -1, results: [] }; }
+    else if (g === 'target') { S.target = v; }
+    else if (g === 'ingest') S.ingestResult = v;
+    else if (g === 'gray') { S.gray = !S.gray; document.body.classList.toggle('gray', S.gray); }
+    else if (g === 'goto') {
+      if (v === 'review') go('#/review');
+      if (v === 'audit') go('#/audit');
+      if (v === 'connect') go('#/connect');
+      renderDemo();
+      return;
+    } else if (g === 'reset') {
+      DOCS = SEED_DOCS.map(function (d) { return Object.assign({}, d); });
+      S.audit = SEED_AUDIT.map(function (a) { return Object.assign({}, a); });
+      S.queue = []; S.claimed = {}; S.docScene = 'auto'; S.data = 'normal'; S.conn = 'ok'; S.target = 'ok'; S.ingestResult = 'ok';
+      S.diag = { state: 'idle', step: -1, results: [] }; S.form.returnCat = ''; S.form.returnNote = ''; S.listDocTab = {};
+      toast('演示数据已重置', 'ok');
+    }
+    renderDemo();
+    render();
+  });
+
+  /* =========================================================
+     17. 启动
+     ========================================================= */
+  window.addEventListener('hashchange', render);
+
+  if (!location.hash) {
+    location.hash = '#/kb';
+  }
+  renderDemo();
+  render();
+})();
+</script>
+</body>
+</html>
