@@ -43,21 +43,27 @@ public/ (SPA)  ──fetch──▶  src/server.js (路由 + 身份/角色 + 错
 - **凭据边界**：`ConfigRepo.view()` 永远只输出 `credentialMasked`；前端所有请求打到本地 `/api/*`，浏览器不接触明文 Key（E2E 用例断言响应、HTML、`app.js` 均不含明文）。
 - **适配器同构**：`shape.js` 把两个适配器的返回归一为同一字段集（`DOCUMENT_FIELDS` / `KB_FIELDS` / `CHUNK_FIELDS` / `MOVE_TASK_FIELDS`），测试用「字段集完全相等」做 AC-R48 断言，避免 mock 与 real 语义漂移。
 - **错误即契约**：`src/domain/errors.js` 集中 27 个稳定错误码 → HTTP 状态 + 中文 `message` + 可执行 `hint` + `detail`；前端按 `code` 渲染，不按文案匹配。
-- **无痕不动作**：`AuditLog.withAction()` 先写 `intent`，动作成功写 `result=success`，失败写 `result=failed/denied` 并把异常继续抛出；写审计失败直接 `E_AUDIT_UNAVAILABLE(500)` 且不产生业务副作用（E2E 断言"文档数为 0"）。
+- **无痕不动作**：`AuditLog.withAction()` 先写 `intent`，动作成功写 `result=success`，失败写 `result=failed/denied` 并把异常继续抛出；写审计失败直接 `E_AUDIT_UNAVAILABLE(500)` 且不产生业务副作用（回归用例断言"失败前后文档总数不变"，因为默认 mock 启动后台账已有 9 篇镜像记录，不再是 0）。
 
-### 2.2 状态机（C-03，11 态 / 22 条边）
+### 2.2 状态机（C-03，11 态 / 24 条边）
 
 `uploaded → parsing → analyzing → awaiting_review → approved | rejected → confirmed`，另有 `returned`、`ingesting`、`parse_failed`、`stalled`、`cancelled`（并入 `parse_failed` 的入口，C-10）。
 
 - `resolve(state, event, ctx)` 纯函数 + `TRANSITIONS` 表驱动；非法边统一 `409 E_INVALID_TRANSITION`，并写审计。
 - `allowedActions(doc, {role, limits, targetError})` 是**唯一**的按钮可用性来源：前端据此禁用并通过 `reason` 展示原因（角色不足 / 覆盖率不足 / 有阻断项 / 无合法目标库 / 目标未解析完成）。这样"UI 可用性"和"服务端校验"共用一份规则，不会脱节。
+- **角色口径（缺陷修复轮 M-1 补注）**：`resubmit`（重新提交审核）对任意有效身份开放（守卫是"文档在 `returned` ∧ 存在有效分析快照 ∧ 覆盖率达标"，与 `docs/technical/requirement.md` §7.2 迁移表一致）；`approve` / `return` / `reject` 仍仅 `reviewer|admin`，`ingest` 仍仅 `admin`。即 `allowedActions` 出现的能力与服务端授权一致，不会"按钮可点但必 403"。
+- **低覆盖出口（B-1）**：`analyzing` 且分析已产出（`partial`/`failed`）时，reviewer/admin 可 `return`/`reject`；`approve` 在该状态永远禁用（`reasonCode=E_COVERAGE_TOO_LOW`），也不存在 `analyzing --approve-->` 迁移边。11 态不变，全部新增只有 2 条边（22 → 24）。
 - 入库判据（C-04）：移动任务 `completed` **∧** 目标库该文档 `parse_status=completed` 才置 `confirmed`；否则停留 `ingesting` 并给出 `targetParsing` 说明。
+- **目标文档身份（B-2）**：`checkTargetParsed` 只接受可归属到同一篇文档的证据——优先用移动任务给出的 `targetKnowledgeId`（必要时校验 `kbId === targetKbId`），其次用源 `knowledgeId`；两者都拿不到就返回 `parsed:null`（`reason=not_visible_in_target`）并停留在 `ingesting`。**标题/文件名相同不作为已入库依据**（D4），`findDocumentByTitle` 已删除。
 
 ### 2.3 分析引擎（D2 / C-09）
 
-规则顺序固定 R1（0 分块）→ R6（乱码/异常语种）→ R3（超长分块）→ R5（标题与内容极短）→ R9（语言混杂）→ R10（高重复行），输出 `{risk, coverage, stats, findings, blockers, warnings, blockerRules, analyzerVersion}`，纯函数、确定性（测试对同一输入跑两次做深比较）。
+规则顺序固定 **R1（解析结果为空）→ R6（乱码/不可读）→ R3（超长分块）→ R5（重复分块）→ R9（摘要缺失）→ R10（多媒体块异常，`image_ocr` 空内容）**，与 `src/domain/analysis.js` 的 `RULE_TITLES`、`public/copy.js` 的 `ruleTitles` 逐字一致；输出 `{risk, coverage, stats, findings, blockers, warnings, blockerRules, analyzerVersion}`，纯函数、确定性（测试对同一输入跑两次做深比较）。
+
+**未实现规则（按 PRD §6.3 编号，D5 取舍）**：R2 / R4 / R7 / R8 / R11 / R12 —— 本轮 MVP 以"可运行闭环 + 可解释阻断"为准，优先实现能直接支撑准入判定的 6 条规则；其余留给后续迭代，接口与数据结构已按统一 `findings` 形态预留。
 
 三个可配常量：`fetchCapChunks=200`（分母上限）、`riskCapCoverage=80`（覆盖率低于 80% 风险封顶 `medium`）、`approveCoverageMin=50`（低于 50% 禁止通过）。派生：`ratio = fetched / min(total, cap)`。
+
 
 ### 2.4 真实适配器
 
@@ -141,6 +147,23 @@ test/{config-store,state-machine,analysis,mock-adapter,real-adapter,api-e2e}.tes
 | 阻断项与低覆盖率同时成立时先报哪个？ | `approve` 先判阻断项（`E_BLOCKERS_PRESENT`），再判覆盖率（`E_COVERAGE_TOO_LOW`） | 主链路用例暴露：空文档（0 分块）既命中 R1 阻断又是 0% 覆盖率，若先判覆盖率，AC-R23 的"阻断项 → 422 E_BLOCKERS_PRESENT"无法观察。阻断项更具体，优先返回更利于审核人定位 |
 | `node --test test/` 在本环境被当成模块路径解析（Node v22.24.0 报 `MODULE_NOT_FOUND`） | `package.json` 的 test 脚本改为 `node --test test/*.test.js` | 保证 `npm test` 一条命令可跑，且不依赖目录递归支持 |
 
+### 4.4 缺陷修复轮登记（2026-12-12，9 项 + 1 项仓库卫生）
+
+| 缺陷 | 改动文件 | 行为变化（可观察） |
+| --- | --- | --- |
+| B-1 低覆盖率审核死锁 | `src/domain/state.js`、`src/domain/documents.js`、`public/app.js`、`public/copy.js` | `analyzing` 且分析已产出时 reviewer/admin 可 `return`/`reject`（200）；`approve` 仍 422 `E_COVERAGE_TOO_LOW`；迁移边 22→24；`partial` 不再每次 `refresh` 重跑分析 |
+| B-2 同名不同 id 伪造 confirmed | `src/domain/documents.js`、`src/adapters/shape.js`、`src/adapters/mock.js` | 删除标题匹配回退与 `findDocumentByTitle`；改用 `targetKnowledgeId`/源 id，拿不到就 `parsed:null`（`not_visible_in_target`），停留 `ingesting` 且不写 `ingest.done` |
+| M-1 operator resubmit 越权 | `src/server.js`、`README.md` | `POST /api/documents/:id/review` 的 `resubmit` 不再要求 reviewer/admin（覆盖率不足仍 422）；`approve/return/reject` 仍 403 |
+| M-2 列表无轮询 | `src/domain/documents.js`、`src/server.js`、`public/app.js` | 新增 `POST /api/documents/refresh`（批量、单条失败不整体失败）+ 列表页 3s/10s 轮询与「刷新状态」按钮；同一时间仅一个定时器，`document.hidden` 时停止 |
+| M-3 契约违例退化为 500 | `src/adapters/shape.js`、`src/domain/errors.js` | `assertDocumentContract` 抛 `AppError`；`normalizeError` 保留已知内部码 → 502 `E_CONTRACT_INVALID`；未预期异常仍 500 `E_INTERNAL` |
+| M-4 交付文档失真 | `test-report.md`、本文件、`docs/technical/design.md` | 规则名与代码逐字对齐（R5 重复分块 / R9 摘要缺失 / R10 多媒体块异常），并列出未实现规则 |
+| M-5 低覆盖率文案 | `public/copy.js`、`public/app.js` | 按 `analysis.status` 分支：`partial` 显示"已分析 200/1000（20%），低于 50%：只能退回、拒绝或重新分析"并给按钮；`failed` 显示原因 + 重新分析 |
+| U-1 hidden 仍参与布局 | `public/styles.css` | 新增全局 `[hidden]{display:none!important}`；`.modal-mask[hidden]` 保留，打开态仍 `display:flex`（本条为降级证据：无浏览器环境） |
+| U-2 卡片 9 篇 / 列表 0 篇 | `src/adapters/*`、`src/domain/documents.js`、`src/domain/kbs.js`、`src/storage/repos.js`、`src/server.js`、`public/app.js` | 适配器能力声明 `mirrorDocs`（mock=true / real=false）驱动台账镜像；`documentCount` 只取本地台账，另暴露 `remoteDocumentCount`；默认 mock 下卡片 9 = 列表 9 且种子文档可点进详情 |
+| F-N1 无 `.gitignore` | `.gitignore` | 覆盖 `.data/`、`node_modules/`、`.env`、`*.log`、`.agentflow/`、`tmp/`，运行数据不入库 |
+
+**范围说明（如实）**：L-1~L-9 未在本轮范围内（任务书只列 9 项）；`docs/product/**`、`docs/ux/**` 未改动。
+
 ---
 
 ## 5. 验证（真实执行）
@@ -149,14 +172,17 @@ test/{config-store,state-machine,analysis,mock-adapter,real-adapter,api-e2e}.tes
 
 | 命令 | 退出码 | 结果 |
 | --- | --- | --- |
-| `npm test` | 0 | 58 通过 / 0 失败（2496 ms） |
+| `npm test` | 0 | **72 通过 / 0 失败**（本轮实测 2396–2527 ms，5 次连续运行均全绿） |
 | `node --test test/api-e2e.test.js` | 0 | 9 通过 / 0 失败 |
 | `node --test test/real-adapter.test.js` | 0 | 9 通过 / 0 失败 |
 | `node --test test/mock-adapter.test.js` | 0 | 12 通过 / 0 失败 |
-| `node --test test/state-machine.test.js` | 0 | 9 通过 / 0 失败 |
+| `node --test test/state-machine.test.js` | 0 | 12 通过 / 0 失败（原 9 + 本轮 3） |
+| `node --test test/regression.test.js` | 0 | 8 通过 / 0 失败（本轮新增：B-1/B-2/M-1/M-2/M-3/M-5/U-2） |
+| `node --test test/hidden-cascade.test.js` | 0 | 3 通过 / 0 失败（本轮新增：U-1 降级为 CSS 级联断言） |
 | `node --test test/analysis.test.js` | 0 | 11 通过 / 0 失败 |
 | `node --test test/config-store.test.js` | 0 | 8 通过 / 0 失败 |
-| `npm start` + `curl /api/health`、`/`、`/api/knowledge-bases` | 0 | 均 HTTP 200，health `{"status":"ok","mode":"mock","version":"0.1.0"}` |
+| `node scripts/repro-defects.js` | 0 | 逐项缺陷探针（修复前/后同一脚本，输出见 `test-report.md` §5） |
+| `npm start` + `curl /api/health`、`/`、`/api/knowledge-bases`、`/styles.css` | 0 | 均 HTTP 200，health `{"status":"ok","mode":"mock","version":"0.1.0"}` |
 
 E2E 是真实 server（随机端口）+ `fetch`，没有用假设结果代替；mock 推进用 `POST /api/mock/advance`，不靠 `sleep`。
 

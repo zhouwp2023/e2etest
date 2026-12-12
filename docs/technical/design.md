@@ -526,6 +526,8 @@ pollIngest(id)                 → doc
 | `analyzing` | `analysis:done` | `ratio ≥ approveCoverageMin/100` | `awaiting_review` | `analysis.done`（来自 `returned` 时追加 `review.resubmit`，见 SD-07） |
 | `analyzing` | `analysis:fail` | 拉取失败或 `ratio < min` | `analyzing`（不变） | `analysis.failed` |
 | `analyzing` | `reanalyze` | 身份有效 | `analyzing` | `review.reanalyze` |
+| `analyzing` | `return` | 分析已产出（`analysis.status` 非空）∧ 备注 ≥10 字 ∧ 角色 ∈ {reviewer,admin} | `returned` | `review.return`（`detail.from='analyzing'`） |
+| `analyzing` | `reject` | 分析已产出 ∧ 备注 ≥10 字 ∧ 角色 ∈ {reviewer,admin} | `rejected` | `review.reject`（`detail.from='analyzing'`） |
 | `awaiting_review` | `reanalyze` | 角色 ∈ {reviewer,admin} | `analyzing` | `review.reanalyze` |
 | `awaiting_review` | `approve` | 见 §6.3 守卫 G-A | `approved` | `review.approve`（含 `self_review`） |
 | `awaiting_review` | `return` | 备注 ≥10 字 ∧ 角色 | `returned` | `review.return` |
@@ -554,6 +556,9 @@ pollIngest(id)                 → doc
 | 4 | 领域守卫（下表） | 422 系列 |
 
 **例外（SD-03）**：`approve` 在 `state='analyzing'` 且 `analysis.status='partial'` 且 `ratio < min` 时，返回 `422 E_COVERAGE_TOO_LOW` 而不是 `409` —— 否则 AC-R26（"覆盖率 < `approveCoverageMin` 时尝试通过 → 422"）无法构造，因为低覆盖文档按迁移表根本到不了 `awaiting_review`。状态仍然不变。
+
+> 缺陷修复轮（2026-12-12）补注：迁移表因此由 **22 条边增至 24 条**（新增 `analyzing --return--> returned`、`analyzing --reject--> rejected`，11 态不变）。原因是低覆盖文档只会停在 `analyzing`，若没有这两个出口，"退回/拒绝"这条 D2 要求的人工结论路径对该文档永不收敛（B-1）。`approve` 仍无 `analyzing` 出口，G-A 守卫不动。
+
 
 | 守卫 | 定义 |
 | --- | --- |
