@@ -116,6 +116,8 @@ class MockAdapter {
     this.defaultScenario = SCENARIOS.includes(scenario) ? scenario : 'happy';
     this.logger = logger;
     this.capabilities = { move: true, moveTargets: true, spans: true, chunksUpdate: false, preview: false, reparse: true };
+    // U-2 能力声明：本适配器的远端文档即台账的权威来源（业务层据此镜像，而不是判断 mode==='mock'）
+    this.mirrorDocs = true;
     this.state = null;
     this.timer = null;
     this.seq = 0;
@@ -731,13 +733,6 @@ class MockAdapter {
     this.rateHits = 0;
     await this.persistNow();
     return { reset: true, kbs: this.state.kbs.length, docs: this.state.docs.length };
-  }
-
-  /** 供本地台账核对目标库文档解析状态（D4 判据）。 */
-  async findDocumentByTitle(kbId, title) {
-    const doc = this.state.docs.find((d) => d.kbId === kbId && (d.title === title || d.fileName === title));
-    if (!doc) return null;
-    return this.getDocument(doc.id);
   }
 }
 

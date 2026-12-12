@@ -2,6 +2,8 @@
 
 /** 远端字段 → 规范化对象。real 与 mock 共用，保证上层只有一套业务逻辑（AC-R48）。 */
 
+const { AppError } = require('../domain/errors');
+
 const PARSE_STATUSES = ['pending', 'processing', 'finalizing', 'completed', 'failed', 'cancelled', 'deleting'];
 const MOVE_STATUSES = ['pending', 'processing', 'completed', 'failed'];
 const KB_TYPES = ['document', 'faq', 'wiki'];
@@ -27,7 +29,7 @@ const KB_FIELDS = ['id', 'name', 'description', 'type', 'embeddingModelId', 'doc
 
 const CHUNK_FIELDS = ['id', 'knowledgeId', 'index', 'type', 'content', 'length', 'isEnabled', 'indexStatus'];
 
-const MOVE_TASK_FIELDS = ['id', 'status', 'progress', 'total', 'processed', 'failed', 'error', 'createdAt', 'updatedAt'];
+const MOVE_TASK_FIELDS = ['id', 'status', 'progress', 'total', 'processed', 'failed', 'error', 'createdAt', 'updatedAt', 'targetKnowledgeId'];
 
 function oneOf(value, allowed, fallback) {
   return allowed.includes(value) ? value : fallback;
@@ -108,15 +110,22 @@ function normalizeMoveTask(raw = {}) {
     error: raw.error || null,
     createdAt: raw.created_at || null,
     updatedAt: raw.updated_at || null,
+    // 目标侧文档 id（B-2/D4）：上游给了就用它核对，拿不到就保持 null，绝不按标题兜底
+    targetKnowledgeId:
+      raw.target_knowledge_id ||
+      raw.targetKnowledgeId ||
+      (Array.isArray(raw.knowledge_ids) && raw.knowledge_ids.length ? raw.knowledge_ids[0] : null) ||
+      null,
   };
 }
 
-/** 契约校验：文档必须带 id（缺失视为契约违例，不伪造）。 */
+/** 契约校验：文档必须带 id（缺失视为契约违例，不伪造；M-3：必须可被归一为 502 E_CONTRACT_INVALID）。 */
 function assertDocumentContract(doc) {
   if (!doc || !doc.id) {
-    const err = new Error('远端文档缺少 id');
-    err.code = 'E_CONTRACT_INVALID';
-    throw err;
+    throw new AppError('E_CONTRACT_INVALID', {
+      message: '远端文档缺少 id（契约违例，已拒绝继续）',
+      detail: { reason: 'missing_field:id' },
+    });
   }
   return doc;
 }

@@ -161,9 +161,12 @@ function isAppError(e) {
   return Boolean(e && e.name === 'AppError' && typeof e.code === 'string');
 }
 
-/** 把任意异常归一为 AppError（未预期异常不泄露内部细节）。 */
+/** 把任意异常归一为 AppError（未预期异常不泄露内部细节；已知内部码保留原码，M-3）。 */
 function normalizeError(e) {
   if (isAppError(e)) return e;
+  if (e && typeof e.code === 'string' && CODES[e.code]) {
+    return new AppError(e.code, { detail: { reason: String(e.message || '').slice(0, 200) } });
+  }
   const err = new AppError('E_INTERNAL', { detail: { reason: String((e && e.message) || e).slice(0, 200) } });
   return err;
 }
