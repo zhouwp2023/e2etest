@@ -102,7 +102,7 @@ API Key 需要具备以下能力（缺任意一项时，页面会明确提示“
 | GET | `/api/knowledge-bases/:id/documents` | 库内文档列表 |
 | POST | `/api/knowledge-bases/:id/documents/file\|url\|markdown` | 三种上传入口 |
 | GET | `/api/documents`、`/api/documents/:id` | 跨库文档列表 / 详情（含分析、审核、入库摘要） |
-| POST | `/api/documents/refresh` | 批量刷新"在途"文档（`{kbId?}`，列表页轮询用；单条失败不整体失败） |
+| POST | `/api/documents/refresh` | 批量刷新"在途"文档（`{kbId?}`，列表页轮询用；单条失败不整体失败，返回 `{refreshed:[docId], failed:[{docId,code}], count}`，`count` 只数成功项） |
 | POST | `/api/documents/:id/refresh` | 同步解析状态并按需触发分析 |
 | GET | `/api/documents/:id/chunks`、`/analysis`、`/ingest` | 分块、分析快照、入库进度 |
 | POST | `/api/documents/:id/analyze` | 手动重跑分析 |
