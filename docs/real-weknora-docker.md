@@ -90,5 +90,10 @@ SSRF_WHITELIST_EXTRA=host.docker.internal
 4. 审核通过，再由 Admin「确认入库」；
 5. 文档状态到「已入库」，正式库远端数量增加。
 
-本轮实测结果（2026-12-13）：Docker `v0.9.1` 实例连接成功；真实建库、multipart 上传、
-文档解析、1 个分块、100% 覆盖率、审核通过、move 任务 completed、文档 confirmed。
+本轮实测结果（2026-12-13）：
+
+- Docker `v0.9.1` 实例健康，API Key 鉴权、能力探测全部通过；
+- 真实建库、multipart 上传、文档解析、1 个分块、100% 覆盖率；
+- 审核通过、move 任务 `completed`、文档 `confirmed`；
+- 两个真实文档均完成入库；
+- 模型侧使用 OpenAI-compatible 本地测试模型（仅验证链路，不代表模型质量），生产环境替换为真实模型即可。
