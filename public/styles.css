@@ -396,3 +396,11 @@ tbody tr.row-backlog td:first-child { box-shadow: inset 3px 0 0 var(--c-info); }
   .identity select { flex: 0 1 120px; width: auto; min-width: 0; }
   .identity .btn { margin-left: auto; }
 }
+
+/* 通用 input[type=text] 的 width:100% 不能盖掉身份栏的固定宽度 */
+.identity input { flex: 0 0 120px; width: 120px !important; }
+.identity select { flex: 0 0 110px; width: 110px !important; }
+@media (max-width: 767px) {
+  .identity input { flex: 1 1 120px; width: auto !important; }
+  .identity select { flex: 0 1 120px; width: auto !important; }
+}
