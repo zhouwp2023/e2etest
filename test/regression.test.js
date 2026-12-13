@@ -75,6 +75,14 @@ test('M-5：低覆盖率文案集中在 copy.js，并按 analysis.status 分支'
   assert.ok(!app.includes('解析与分析完成后进入审核'), 'app.js 不得再硬编码「解析与分析完成后进入审核」（低覆盖率时误导）');
 });
 
+test('真实文档缺少 chunk_count 时，列表/详情用分析快照的分块总数兜底', () => {
+  const svc = Object.create(DocumentService.prototype);
+  const doc = { remote: { chunkCount: null }, analysis: { coverage: { total: 1 } } };
+  assert.strictEqual(svc.chunkCountFor(doc), 1);
+  assert.strictEqual(svc.chunkCountFor({ remote: { chunkCount: 5 }, analysis: { coverage: { total: 4 } } }), 5);
+  assert.strictEqual(svc.chunkCountFor({ remote: null, analysis: { coverage: { total: 4 } } }), null);
+});
+
 // ---------------- B-1 ----------------
 
 test('B-1：低覆盖率文档 return 200 / reject 200 / approve 仍 422', async (t) => {

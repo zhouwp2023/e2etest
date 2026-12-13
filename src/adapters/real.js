@@ -282,7 +282,7 @@ class RealAdapter {
       checks[6] = { ...checks[6], status: 'skip', advice: '空间内暂无知识库，跳过能力探测' };
     }
 
-    return finish(true, { kbCount: kbs.length, checks });
+    return finish(true, { kbCount: kbs.length, checks, capabilities: { ...this.capabilities } });
   }
 
   async listKbs(opts = {}) {

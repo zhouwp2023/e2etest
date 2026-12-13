@@ -58,6 +58,10 @@ npm start
 
 也可以在 `#/connect` 页面里填写并「保存并测试」，保存时会做地址语法校验（缺协议、含空格直接 400，不会发出任何上游请求）。
 
+> 真实模式前置：知识库必须先在 WeKnora 完成 LLM/Embedding 模型初始化，否则真实解析会返回
+> `failed to get embedding model`。本后台不管理 WeKnora 模型；完整的 Docker + API Key 验收步骤见
+> [`docs/real-weknora-docker.md`](docs/real-weknora-docker.md)。
+
 ## 需要 WeKnora 侧具备的权限与接口
 
 API Key 需要具备以下能力（缺任意一项时，页面会明确提示“能力不支持 / 未授权”，而不是把失败当成成功）：

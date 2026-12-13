@@ -223,6 +223,18 @@ test('网络不可达（拒连）归一为 E_NETWORK', async (t) => {
   await assert.rejects(() => adapter.listKbs(), (e) => e.code === 'E_NETWORK');
 });
 
+test('probe 返回能力结果供 UI 缓存，而不是只把诊断项画在页面', async (t) => {
+  const { adapter } = await withUpstream(t, {
+    'GET /api/v1/knowledge-bases': (req, res) => json(res, 200, { success: true, data: [kb('kb1')], total: 1 }),
+    'GET /api/v1/knowledge-bases/kb1/move-targets': (req, res) => json(res, 200, { success: true, data: [kb('kb_prod')] }),
+  });
+  const result = await adapter.probe();
+  assert.strictEqual(result.connected, true);
+  assert.deepStrictEqual(result.capabilities, { ...adapter.capabilities });
+  assert.strictEqual(result.capabilities.moveTargets, true);
+  assert.strictEqual(result.checks.find((c) => c.id === 'capability').status, 'pass');
+});
+
 test('能力缺失不伪造：move-targets 返回 404 → E_CAPABILITY_UNSUPPORTED（不返回空数组）', async (t) => {
   const { adapter } = await withUpstream(t, {
     'GET /api/v1/knowledge-bases/kb1/move-targets': (req, res) => json(res, 404, { code: 1003, message: 'not implemented' }),

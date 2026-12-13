@@ -214,7 +214,11 @@ async function createApp({ env = process.env } = {}) {
   });
 
   router.get('/api/config', async ({ res }) => {
-    ok(res, configRepo.view());
+    const view = configRepo.view();
+    // 运行中的适配器见过真实响应后才知道能力；合并实时值，避免刚成功入库、
+    // 连接页却仍显示“未探测”。probe/持久化值仍保留作为下次启动的基线。
+    view.capabilities = { ...view.capabilities, ...((runtime.adapter && runtime.adapter.capabilities) || {}) };
+    ok(res, view);
   });
 
   router.put('/api/config', async (ctx) => {
@@ -383,6 +387,9 @@ async function createApp({ env = process.env } = {}) {
     });
     if (result.mode === cfg.mode) {
       try {
+        // 探测使用的是临时 probeAdapter；它的能力结果必须回写到运行时适配器，
+        // 否则页面刚显示“move-targets 可用”，能力状态却仍是“未探测”。
+        if (result.capabilities) runtime.adapter.capabilities = { ...runtime.adapter.capabilities, ...result.capabilities };
         await configRepo.save({ capabilities: runtime.adapter.capabilities || cfg.capabilities });
       } catch {
         /* 能力缓存写入失败不影响诊断结果 */

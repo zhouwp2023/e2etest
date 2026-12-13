@@ -355,7 +355,11 @@
           ${diag ? diagHtml(diag) : `<div class="note neutral"><svg class="icon"><use href="#i-plug"/></svg><div>点击“测试连接”后会逐项显示：地址语法 → DNS/建连 → TLS → HTTP 可达 → 鉴权 → 权限范围 → 能力探测。</div></div>`}
           <div class="card-head" style="margin-top:20px"><h3>能力状态</h3></div>
           <ul class="diag">${capRows}</ul>
-          <div class="note warn" style="margin-top:12px"><svg class="icon"><use href="#i-alert"/></svg><div>${esc(C.hints.noRealInstance)}</div></div>
+          ${cfg.mode === 'real'
+            ? (cfg.lastProbe && cfg.lastProbe.connected === false
+              ? `<div class="note danger" style="margin-top:12px"><svg class="icon"><use href="#i-x"/></svg><div>最近一次真实实例探测失败，知识库/上传操作会返回上游错误；请查看上方诊断后重试。</div></div>`
+              : `<div class="note info" style="margin-top:12px"><svg class="icon"><use href="#i-check"/></svg><div>当前为真实实例：知识库、文档、审核与入库动作直接调用远端，不写入内置示例数据。</div></div>`)
+            : `<div class="note warn" style="margin-top:12px"><svg class="icon"><use href="#i-alert"/></svg><div>${esc(C.hints.noRealInstance)}</div></div>`}
         </div>
       </div>`;
   }
@@ -393,9 +397,13 @@
           : `<a class="target-bar" href="#/kb/${encodeURIComponent(kb.id)}?tab=settings"><svg class="icon"><use href="#i-alert"/></svg><span class="grow">未配置入库目标 → 无法入库</span><svg class="icon"><use href="#i-chevron"/></svg></a>`;
         const typeNote = kb.type !== 'document' ? `<span class="badge muted">本后台不支持该类型构建</span>` : '';
         // U-2：远端与台账数量不一致时显式提示（真实模式常见），避免「卡片有、列表空」无人知晓
+        const remoteCount = kb.remoteDocumentCount;
+        const countLabel = remoteCount != null && remoteCount !== kb.documentCount
+          ? `文档 ${esc(kb.documentCount)} · 远端 ${esc(remoteCount)}`
+          : `文档 ${esc(kb.documentCount || 0)}`;
         const ledgerNote =
-          kb.remoteDocumentCount != null && kb.remoteDocumentCount !== kb.documentCount
-            ? `<div class="cell-sub">远端 ${esc(kb.remoteDocumentCount)} 篇 · 台账 ${esc(kb.documentCount)} 篇（列表只显示台账内的文档）</div>`
+          remoteCount != null && remoteCount !== kb.documentCount
+            ? `<div class="cell-sub">远端 ${esc(remoteCount)} 篇 · 台账 ${esc(kb.documentCount)} 篇；列表只显示后台跟踪的台账文档</div>`
             : '';
         return `<article class="kb-card">
           <div class="card-head" style="margin:0">
@@ -404,7 +412,7 @@
           </div>
           <div class="desc">${esc(kb.description || '（无描述）')}</div>
           <div class="meta">
-            <span>文档 ${esc(kb.documentCount || 0)}</span>
+            <span>${countLabel}</span>
             <span>待审核 ${esc(kb.awaitingReviewCount || 0)}</span>
             <span>类型 ${esc(kb.type)}</span>
             <span>更新 ${esc(fmtTime(kb.updatedAt))}</span>

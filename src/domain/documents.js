@@ -259,6 +259,15 @@ class DocumentService {
     return { items: slice.map((d) => this.summarize(d)), total, page: current, pageSize: size };
   }
 
+  chunkCountFor(doc) {
+    if (!doc || !doc.remote) return null;
+    if (doc.remote.chunkCount != null) return doc.remote.chunkCount;
+    // 真实 WeKnora 的 knowledge 列表/详情不保证回传 chunk_count，但分析快照
+    // 一定知道本次实际读取的分块总数。用它兜底，避免界面出现「分析 1/1 但分块 —」。
+    const analyzed = doc.analysis && doc.analysis.coverage ? doc.analysis.coverage.total : null;
+    return analyzed == null ? null : analyzed;
+  }
+
   summarize(doc) {
     const limits = this.limits();
     const derived = this.derived(doc, limits);
@@ -277,7 +286,7 @@ class DocumentService {
       stalled: derived.stalled,
       backlog: derived.backlog,
       stalledLabel: derived.stalledLabel,
-      chunkCount: doc.remote ? doc.remote.chunkCount : null,
+      chunkCount: this.chunkCountFor(doc),
       risk: doc.analysis ? doc.analysis.risk : null,
       coverage: doc.analysis ? doc.analysis.coverage : null,
       analysisStatus: doc.analysis ? doc.analysis.status : null,
@@ -365,7 +374,7 @@ class DocumentService {
       backlog: derived.backlog,
       state: doc.state,
       stateLabel: stateMachine.stateLabel(doc.state),
-      chunkCount: doc.remote ? doc.remote.chunkCount : null,
+      chunkCount: this.chunkCountFor(doc),
       analysis: doc.analysis
         ? {
             status: doc.analysis.status,
@@ -510,6 +519,9 @@ class DocumentService {
       await this.analysisRepo.save(snap);
       const pct = snap.coverage.ratio * 100;
       const coverageOk = pct >= limits.approveCoverageMin;
+      if (doc.remote && total != null && Number.isFinite(Number(total))) {
+        doc.remote.chunkCount = Number(total);
+      }
       doc.analysis = {
         status: coverageOk ? 'done' : 'partial',
         risk: snap.risk,
