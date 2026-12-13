@@ -139,12 +139,13 @@ API Key 需要具备以下能力（缺任意一项时，页面会明确提示“
 npm test
 ```
 
-覆盖 8 个文件、74 个用例（`npm test` 实测 74 passed / 0 failed）：
+覆盖 9 个文件、79 个用例（`npm test` 实测 79 passed / 0 failed）：
 
 - `test/config-store.test.js`：原子写与文件权限、串行写队列、JSONL 追加、掩码视图、环境变量优先级、数据目录隔离、地址归一化、schema 版本
 - `test/state-machine.test.js`：11 状态 / 24 条合法边逐条驱动、非法流转、覆盖率守卫、`allowedActions` 分支（含 `analyzing + partial` 可退回/可拒绝、`returned + operator` 含 `resubmit`）
 - `test/analysis.test.js`：R1/R6/R3/R5/R9/R10 规则、覆盖率阈值、确定性、规则顺序、文本归一化
 - `test/mock-adapter.test.js`：种子数据、形状对齐、推进到终态、重复上传、场景可复现、移动成功/失败/目标解析中、探活
+- `test/review-claim.test.js`：双会话领取、他人只读、超时释放、Admin 强制释放与审计
 - `test/real-adapter.test.js`：用假 HTTP 上游验证全部契约路由、三种上传 body、鉴权头、401/403/404/409/429/5xx/超时/连接拒绝映射、能力缺失、契约违例、GET 重试
 - `test/api-e2e.test.js`：真实 server 随机端口 + `fetch` 的主链路与边界（含审计 append-only、审计写失败、重复上传 409、超限 413、未配置 503、阻断项、低覆盖率 422、无目标 422、移动失败重试、目标解析中不置 confirmed、URL/Markdown/草稿、停滞与重试）
 - `test/regression.test.js`：本轮缺陷回归（B-1 退回/拒绝 200 与 approve 422、B-2 同名不同 id 不置 confirmed、M-1 operator resubmit 200/403、M-2 批量刷新、M-3 502 `E_CONTRACT_INVALID`、U-2 卡片=列表、M-5 文案集中维护）
