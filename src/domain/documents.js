@@ -58,6 +58,148 @@ class DocumentService {
     return doc;
   }
 
+  /** 审核领取只用于单人审核闸门；读视图时过期锁视为不存在，写动作时补一条超时审计。 */
+  reviewLockInfo(doc, actor) {
+    const lock = doc && doc.reviewLock;
+    if (!lock) return null;
+    const expiresAt = Date.parse(lock.expiresAt || '');
+    const now = (this.now ? this.now() : new Date()).getTime();
+    const active = Number.isFinite(expiresAt) && expiresAt > now;
+    return {
+      by: lock.by || '未知',
+      role: lock.role || '',
+      claimedAt: lock.claimedAt || null,
+      expiresAt: lock.expiresAt || null,
+      active,
+      expired: Number.isFinite(expiresAt) ? !active : true,
+      remainingMs: active ? Math.max(0, expiresAt - now) : 0,
+      mine: Boolean(actor && lock.by === actor.name),
+    };
+  }
+
+  async clearExpiredReviewLock(doc, actor) {
+    const info = this.reviewLockInfo(doc, actor);
+    if (!info || !info.expired) return false;
+    doc.reviewLock = null;
+    doc.updatedAt = this.isoNow();
+    await this.docsRepo.save(doc);
+    await this.audit.record({
+      actor: actor ? actor.name : 'system',
+      role: actor ? actor.role : 'system',
+      action: 'review.claim_expired',
+      targetType: 'document',
+      targetId: doc.id,
+      note: `领取人 ${info.by} 超时未提交结论，已自动释放`,
+      detail: { previousOwner: info.by, expiresAt: info.expiresAt },
+    });
+    return true;
+  }
+
+  async claimReview(id, actor) {
+    const doc = this.getOrThrow(id);
+    if (doc.state !== 'awaiting_review') {
+      stateMachine.rejectTransition(doc, 'claim', { role: actor.role, limits: this.limits() });
+    }
+    await this.clearExpiredReviewLock(doc, actor);
+    const active = this.reviewLockInfo(doc, actor);
+    if (active && active.active && active.by !== actor.name) {
+      throw new AppError('E_REVIEW_CLAIMED', {
+        message: `该文档已由 ${active.by} 领取`,
+        hint: '请让对方提交结论或释放领取；Admin 可强制释放',
+        detail: { by: active.by, expiresAt: active.expiresAt, remainingMs: active.remainingMs },
+      });
+    }
+    doc.reviewLock = {
+      by: actor.name,
+      role: actor.role,
+      claimedAt: this.isoNow(),
+      expiresAt: new Date((this.now ? this.now() : new Date()).getTime() + this.limits().reviewLockMs).toISOString(),
+    };
+    doc.updatedAt = this.isoNow();
+    await this.docsRepo.save(doc);
+    if (!active || !active.active) {
+      await this.audit.record({
+        actor: actor.name,
+        role: actor.role,
+        action: 'review.claim',
+        targetType: 'document',
+        targetId: doc.id,
+        note: '领取审核任务',
+        detail: { expiresAt: doc.reviewLock.expiresAt },
+      });
+    }
+    return this.view(doc.id, actor);
+  }
+
+  async releaseReview(id, actor, { force = false } = {}) {
+    const doc = this.getOrThrow(id);
+    const active = this.reviewLockInfo(doc, actor);
+    if (!active || !active.active) {
+      doc.reviewLock = null;
+      await this.docsRepo.save(doc);
+      return this.view(doc.id, actor);
+    }
+    if (active.by !== actor.name && !force) {
+      throw new AppError('E_REVIEW_CLAIMED', {
+        message: `该文档由 ${active.by} 领取，只有本人或 Admin 可以释放`,
+        detail: { by: active.by, expiresAt: active.expiresAt },
+      });
+    }
+    if (force && actor.role !== 'admin') {
+      throw new AppError('E_ROLE_FORBIDDEN', { detail: { required: 'admin', operation: 'review.release.force' } });
+    }
+    doc.reviewLock = null;
+    doc.updatedAt = this.isoNow();
+    await this.docsRepo.save(doc);
+    await this.audit.record({
+      actor: actor.name,
+      role: actor.role,
+      action: 'review.release',
+      targetType: 'document',
+      targetId: doc.id,
+      note: force ? `强制释放 ${active.by} 的领取` : '主动释放领取',
+      detail: { previousOwner: active.by, forced: Boolean(force) },
+    });
+    return this.view(doc.id, actor);
+  }
+
+  async ensureReviewClaim(doc, actor) {
+    const active = this.reviewLockInfo(doc, actor);
+    if (active && active.active && !active.mine) {
+      throw new AppError('E_REVIEW_CLAIMED', {
+        message: `该文档已由 ${active.by} 领取，当前为只读`,
+        hint: '请等待对方释放或提交结论；Admin 可强制释放',
+        detail: { by: active.by, expiresAt: active.expiresAt, remainingMs: active.remainingMs },
+      });
+    }
+    if (active && active.expired) await this.clearExpiredReviewLock(doc, actor);
+    const current = this.reviewLockInfo(doc, actor);
+    if (current && current.active && current.mine) {
+      doc.reviewLock.expiresAt = new Date((this.now ? this.now() : new Date()).getTime() + this.limits().reviewLockMs).toISOString();
+      await this.docsRepo.save(doc);
+      return;
+    }
+    if (doc.state === 'awaiting_review' || (doc.state === 'analyzing' && doc.analysis)) {
+      doc.reviewLock = {
+        by: actor.name,
+        role: actor.role,
+        claimedAt: this.isoNow(),
+        expiresAt: new Date((this.now ? this.now() : new Date()).getTime() + this.limits().reviewLockMs).toISOString(),
+      };
+      doc.updatedAt = this.isoNow();
+      await this.docsRepo.save(doc);
+      await this.audit.record({
+        actor: actor.name,
+        role: actor.role,
+        action: 'review.claim',
+        targetType: 'document',
+        targetId: doc.id,
+        note: '提交审核结论时自动领取',
+        detail: { expiresAt: doc.reviewLock.expiresAt },
+      });
+    }
+  }
+
   snapshot(remote) {
     return {
       parseStatus: remote.parseStatus,
@@ -352,7 +494,14 @@ class DocumentService {
         .catch((e) => ({ ok: false, reason: e.message }));
       if (!check.ok) targetError = check.reason;
     }
-    const actions = stateMachine.allowedActions(doc, { role: actor.role, limits, targetError });
+    const reviewLock = this.reviewLockInfo(doc, actor);
+    let actions = stateMachine.allowedActions(doc, { role: actor.role, limits, targetError });
+    if (reviewLock && reviewLock.active && !reviewLock.mine) {
+      const locked = ['approve', 'return', 'reject', 'reanalyze'];
+      actions = actions.map((item) => locked.includes(item.action)
+        ? { ...item, enabled: false, reasonCode: 'E_REVIEW_CLAIMED', reason: `该文档已由 ${reviewLock.by} 领取，剩余 ${Math.max(1, Math.ceil(reviewLock.remainingMs / 60000))} 分钟` }
+        : item);
+    }
     return {
       id: doc.id,
       title: doc.title,
@@ -391,6 +540,17 @@ class DocumentService {
       review: doc.review,
       reviewHistory: doc.reviewHistory || [],
       ingest: doc.ingest,
+      reviewLock: reviewLock ? {
+        by: reviewLock.by,
+        role: reviewLock.role,
+        active: reviewLock.active,
+        mine: reviewLock.mine,
+        claimedAt: reviewLock.claimedAt,
+        expiresAt: reviewLock.expiresAt,
+        remainingMs: reviewLock.remainingMs,
+      } : null,
+      reviewClaimable: Boolean(doc.state === 'awaiting_review' && stateMachine.REVIEW_ROLES.includes(actor.role) && !(reviewLock && reviewLock.active)),
+      reviewReleasable: Boolean(reviewLock && reviewLock.active && (reviewLock.mine || actor.role === 'admin')),
       allowedActions: actions,
       autoAdvance: this.autoAdvanceable(doc),
       targetError,
@@ -401,6 +561,7 @@ class DocumentService {
         approveCoverageMin: limits.approveCoverageMin,
         stallAfterMs: limits.stallAfterMs,
         maxUploadBytes: limits.maxUploadBytes,
+        reviewLockMs: limits.reviewLockMs,
       },
     };
   }
@@ -602,6 +763,13 @@ class DocumentService {
 
   async analyze(id, actor, options = {}) {
     const doc = this.getOrThrow(id);
+    const lock = this.reviewLockInfo(doc, actor);
+    if (lock && lock.active && !lock.mine) {
+      throw new AppError('E_REVIEW_CLAIMED', {
+        message: `该文档已由 ${lock.by} 领取，当前为只读`,
+        detail: { by: lock.by, expiresAt: lock.expiresAt },
+      });
+    }
     if (!['analyzing', 'awaiting_review', 'returned'].includes(doc.state)) {
       stateMachine.rejectTransition(doc, 'reanalyze', { role: actor.role, limits: this.limits() });
     }
@@ -649,6 +817,18 @@ class DocumentService {
         message: 'decision 必须是 approve / return / reject / resubmit',
         detail: { decision },
       });
+    }
+
+    if (decision !== 'resubmit') {
+      await this.ensureReviewClaim(doc, actor);
+    } else {
+      const active = this.reviewLockInfo(doc, actor);
+      if (active && active.active && !active.mine) {
+        throw new AppError('E_REVIEW_CLAIMED', {
+          message: `该文档已由 ${active.by} 领取，当前为只读`,
+          detail: { by: active.by, expiresAt: active.expiresAt },
+        });
+      }
     }
 
     if (decision === 'approve') {
@@ -752,6 +932,7 @@ class DocumentService {
           selfReview,
         };
         doc.state = toMap[decision];
+        doc.reviewLock = null;
         doc.updatedAt = this.isoNow();
         await this.docsRepo.save(doc);
         return {

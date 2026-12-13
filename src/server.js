@@ -277,7 +277,7 @@ async function createApp({ env = process.env } = {}) {
     }
     if (body.limits !== undefined) {
       const limits = {};
-      for (const key of ['fetchCapChunks', 'riskCapCoverage', 'approveCoverageMin', 'stallAfterMs', 'maxUploadBytes']) {
+      for (const key of ['fetchCapChunks', 'riskCapCoverage', 'approveCoverageMin', 'stallAfterMs', 'maxUploadBytes', 'reviewLockMs']) {
         if (body.limits[key] === undefined) continue;
         const n = Number(body.limits[key]);
         if (!Number.isFinite(n) || n <= 0) {
@@ -546,6 +546,20 @@ async function createApp({ env = process.env } = {}) {
     // approve/return/reject 仍仅 reviewer/admin
     if (body.decision !== 'resubmit') await requireRole(actor, ['reviewer', 'admin'], 'review', params.id);
     ok(res, await documents.review(params.id, { decision: body.decision, note: body.note }, actor));
+  });
+
+  router.post('/api/documents/:id/claim-review', async (ctx) => {
+    const { actor, res, params } = ctx;
+    await requireRole(actor, ['reviewer', 'admin'], 'review.claim', params.id);
+    ok(res, await documents.claimReview(params.id, actor));
+  });
+
+  router.post('/api/documents/:id/release-review', async (ctx) => {
+    const { actor, req, res, params } = ctx;
+    await requireRole(actor, ['reviewer', 'admin'], 'review.release', params.id);
+    const body = await readJsonBody(req).catch(() => ({}));
+    if (body.force) await requireRole(actor, ['admin'], 'review.release.force', params.id);
+    ok(res, await documents.releaseReview(params.id, actor, { force: Boolean(body.force) }));
   });
 
   router.post('/api/documents/:id/retry', async (ctx) => {

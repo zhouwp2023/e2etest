@@ -754,6 +754,12 @@
     S.doc = doc;
 
     const actions = doc.allowedActions || [];
+    const reviewLock = doc.reviewLock;
+    const lockMinutes = reviewLock ? Math.max(1, Math.ceil((reviewLock.remainingMs || 0) / 60000)) : 0;
+    const claimBtns = doc.state === 'awaiting_review'
+      ? `${doc.reviewClaimable ? '<button class="btn btn-secondary btn-sm" type="button" data-action="claim-review">领取审核</button>' : ''}
+         ${doc.reviewReleasable ? `<button class="btn btn-secondary btn-sm" type="button" data-action="release-review" data-force="${reviewLock && !reviewLock.mine ? '1' : '0'}">${reviewLock && !reviewLock.mine ? '强制释放' : '释放领取'}</button>` : ''}`
+      : '';
     const priority = ['approve', 'retry_parse', 'ingest', 'resubmit', 'reanalyze', 'refresh', 'poll'];
     const mainAction = priority.map((p) => actions.find((a) => a.action === p)).find(Boolean);
     const secondary = actions.filter((a) => a.action !== (mainAction && mainAction.action));
@@ -790,8 +796,9 @@
           ${doc.analysis ? riskBadge(doc.analysis.risk) : riskBadge(null)}
           ${doc.analysis && doc.analysis.coverage ? badge('i-dot', `已分析 ${doc.analysis.coverage.fetched}/${doc.analysis.coverage.total}（${pct(doc.analysis.coverage.ratio)}）`, 'neutral') : ''}
           ${doc.stalled ? badge('i-alert', doc.stalledLabel || '疑似停滞', 'warning') : ''}
+          ${reviewLock && reviewLock.active ? badge('i-lock', reviewLock.mine ? `审核中（你）· 剩余 ${lockMinutes} 分钟` : `审核中（${reviewLock.by}）· 剩余 ${lockMinutes} 分钟`, reviewLock.mine ? 'success' : 'warning') : ''}
         </div>
-        ${secondaryBtns ? `<div class="btn-row" style="margin-top:10px">${secondaryBtns}</div>` : ''}
+        ${(secondaryBtns || claimBtns) ? `<div class="btn-row" style="margin-top:10px">${secondaryBtns}${claimBtns}</div>` : ''}
         ${doc.errorMessage ? `<div class="note danger" style="margin-top:10px"><svg class="icon"><use href="#i-x"/></svg><div><strong>解析失败：</strong>${esc(doc.errorMessage)}</div></div>` : ''}
         ${doc.state === 'approved' && doc.targetError ? `<div class="note warn" style="margin-top:10px"><svg class="icon"><use href="#i-alert"/></svg><div>${esc(doc.targetError)}</div></div>` : ''}
         ${doc.state === 'approved' && !doc.targetError ? `<div class="note info" style="margin-top:10px"><svg class="icon"><use href="#i-check"/></svg><div>${esc(C.hints.approveNotIngest)} 目标库：${esc(doc.targetKbId || '—')}</div></div>` : ''}
@@ -1009,6 +1016,7 @@
           <dt>上传人</dt><dd>${esc(doc.uploader && doc.uploader.name)}</dd>
           <dt>历史结论</dt><dd>${(doc.reviewHistory || []).length ? esc(`${doc.reviewHistory.length} 条（已被覆盖）`) : '无'}</dd>
         </div>
+        ${reviewLock && reviewLock.active ? `<div class="note ${reviewLock.mine ? 'info' : 'warn'}" style="margin-top:12px"><svg class="icon"><use href="#i-${reviewLock.mine ? 'check' : 'lock'}"/></svg><div>${reviewLock.mine ? `你已领取这篇文档，剩余 ${lockMinutes} 分钟；其他人只能查看。` : `这篇文档由 ${esc(reviewLock.by)} 领取，剩余 ${lockMinutes} 分钟；你当前只能查看，不能提交结论。`}</div></div>` : ''}
         ${doc.targetError ? `<div class="note warn" style="margin-top:12px"><svg class="icon"><use href="#i-alert"/></svg><div>${esc(doc.targetError)}——通过不受影响，但无法入库。</div></div>` : ''}
         ${approve && approve.enabled === false ? `<div class="note warn" style="margin-top:12px"><svg class="icon"><use href="#i-alert"/></svg><div>“通过”当前不可用：${esc(approve.reason || '')}</div></div>` : ''}
         <div class="note info" style="margin-top:12px"><svg class="icon"><use href="#i-shield"/></svg><div>${esc(C.hints.approveNotIngest)}</div></div>
@@ -1498,6 +1506,24 @@
       } finally {
         target.disabled = false;
       }
+      return;
+    }
+    if (action === 'claim-review') {
+      try {
+        await api(`/api/documents/${encodeURIComponent(S.doc.id)}/claim-review`, { method: 'POST' });
+        toast('已领取审核，其他操作人现在只能查看');
+        await render();
+      } catch (e) { toast(e.message, 'error'); }
+      return;
+    }
+    if (action === 'release-review') {
+      const force = target.dataset.force === '1';
+      if (force && !window.confirm('强制释放他人的领取？该操作会写入审计。')) return;
+      try {
+        await api(`/api/documents/${encodeURIComponent(S.doc.id)}/release-review`, { method: 'POST', body: { force } });
+        toast(force ? '已强制释放' : '已释放领取');
+        await render();
+      } catch (e) { toast(e.message, 'error'); }
       return;
     }
     if (action === 'doc-action') {

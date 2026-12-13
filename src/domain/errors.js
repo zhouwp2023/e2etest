@@ -42,6 +42,11 @@ const CODES = {
     message: '当前状态不允许该操作',
     hint: '请刷新详情，按页面给出的下一步操作继续',
   },
+  E_REVIEW_CLAIMED: {
+    http: 409,
+    message: '该文档已被其他审核人领取',
+    hint: '当前为只读；请等待对方释放或提交结论，Admin 可强制释放',
+  },
   E_PAYLOAD_TOO_LARGE: {
     http: 413,
     message: '内容超过允许的大小',

@@ -10,6 +10,7 @@ const DEFAULT_LIMITS = {
   approveCoverageMin: 50,
   stallAfterMs: 600000,
   maxUploadBytes: 20971520,
+  reviewLockMs: 1800000,
   retention: { documentsDays: 180, auditDays: 365 },
 };
 
@@ -101,6 +102,7 @@ class ConfigRepo {
     base.limits.approveCoverageMin = envInt(this.env, 'APPROVE_COVERAGE_MIN', base.limits.approveCoverageMin);
     base.limits.stallAfterMs = envInt(this.env, 'STALL_AFTER_MS', base.limits.stallAfterMs);
     base.limits.maxUploadBytes = envInt(this.env, 'MAX_UPLOAD_BYTES', base.limits.maxUploadBytes);
+  base.limits.reviewLockMs = envInt(this.env, 'REVIEW_LOCK_MS', base.limits.reviewLockMs);
 
     if (!['mock', 'real'].includes(base.mode)) base.mode = 'mock';
     if (!['apiKey', 'bearer'].includes(base.authMode)) base.authMode = 'apiKey';

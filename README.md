@@ -12,7 +12,7 @@
 ```bash
 node --version    # 需要 >= 20（本项目在 v22.24.0 上验证）
 npm start         # 默认 http://127.0.0.1:3000，mock 模式
-npm test          # 74 个自动化测试（node:test，无外部依赖）
+npm test          # 79 个自动化测试（node:test，无外部依赖）
 ```
 
 启动后打开 <http://127.0.0.1:3000>：
@@ -41,6 +41,7 @@ npm test          # 74 个自动化测试（node:test，无外部依赖）
 | `RISK_CAP_COVERAGE` | `80` | 覆盖率低于该百分比时风险等级封顶为 `medium` |
 | `APPROVE_COVERAGE_MIN` | `50` | 允许「通过」的最低覆盖率百分比 |
 | `STALL_AFTER_MS` | `600000` | 解析超过该时长未推进即标记为「疑似停滞」 |
+| `REVIEW_LOCK_MS` | `1800000` | 审核领取锁时长（毫秒）；超时自动释放并审计 |
 | `MAX_UPLOAD_BYTES` | `20971520` | 单文件上限（20 MB），超限返回 413 并给出具体数值 |
 | `MOCK_STAGE_MS` | `500` | mock 解析每阶段耗时；测试里设为很大值以手工 `advance` 推进 |
 | `UPSTREAM_TIMEOUT_MS` | `15000` | 调用上游普通接口超时 |
@@ -112,6 +113,8 @@ API Key 需要具备以下能力（缺任意一项时，页面会明确提示“
 | POST | `/api/documents/:id/analyze` | 手动重跑分析 |
 | POST | `/api/documents/:id/review` | `approve` / `return` / `reject` / `resubmit`（退回/拒绝需 ≥10 字说明） |
 | POST | `/api/documents/:id/retry` | 解析失败重试 |
+| POST | `/api/documents/:id/claim-review` | Reviewer/Admin 领取审核；他人变为只读 |
+| POST | `/api/documents/:id/release-review` | 本人释放；Admin 可 `{force:true}` 强制释放 |
 | POST | `/api/documents/:id/ingest` | 确认入库（仅 admin），轮询移动任务 |
 | GET | `/api/audit` | 审计查询（`docId/actor/action/from/to/view/page/pageSize`；非 admin 只能看自己） |
 | GET | `/api/mock/scenarios` | mock 场景码列表 |
