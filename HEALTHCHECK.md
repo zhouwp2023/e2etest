@@ -8,7 +8,7 @@
 | 项 | 值 |
 | --- | --- |
 | 方法与路径 | `GET /healthz` |
-| 鉴权 | 公开端点，无需登录 / Cookie / 令牌 |
+| 鉴权 | 公开端点，无需登录、Cookie 或任何凭据 |
 | 成功响应 | HTTP `200`，`Content-Type: text/plain; charset=utf-8`，响应体 `ok` |
 | 默认地址 | `http://127.0.0.1:3000/healthz`（`PORT` / `HOST` 覆盖监听地址时相应替换） |
 
